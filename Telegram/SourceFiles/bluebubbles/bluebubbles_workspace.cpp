@@ -766,6 +766,7 @@ bool Workspace::reconcilePendingActions(
 		return false;
 	}
 	auto changed = false;
+	auto confirmedLate = false;
 	auto &latest = _historyWatermarks[chat];
 	for (auto &row : history) {
 		const auto guid = row.guid.toUpper();
@@ -785,14 +786,13 @@ bool Workspace::reconcilePendingActions(
 	for (auto &pending : _pendingActions) {
 		if (pending.chat != chat
 			|| pending.state == PendingActionState::Queued
-			|| pending.state == PendingActionState::Failed
-			|| (!pending.isMacAction() && pending.state == PendingActionState::Unconfirmed)) {
+			|| pending.state == PendingActionState::Failed) {
 			continue;
 		}
 		const auto target = pending.view.targetGuid.toUpper();
 		auto match = QString();
 		if (pending.view.reply) {
-			const auto text = pending.view.reply->text.trimmed();
+			const auto text = ComparableSentText(pending.view.reply->text);
 			for (const auto &row : history) {
 				if (!row.outgoing || row.tapback) {
 					continue;
@@ -802,7 +802,7 @@ bool Workspace::reconcilePendingActions(
 					? guid == pending.receipt
 					: (row.replyToGuid.toUpper() == target
 						&& (pending.isMacAction() || row.attachments.empty())
-						&& row.text.trimmed() == text
+						&& ComparableSentText(row.text) == text
 						&& row.date >= pending.before.date
 						&& !pending.before.guids.contains(guid)
 						&& (guid == pending.observed || !_observedOutgoingMessages.contains(guid)));
@@ -838,12 +838,50 @@ bool Workspace::reconcilePendingActions(
 			pending.observed = std::move(match);
 			changed = true;
 		}
+		// A text whose send was not confirmed but now shows in the
+		// history did go out, so it needs no check by the user.
+		if (!pending.isMacAction()
+			&& pending.state == PendingActionState::Unconfirmed
+			&& !pending.observed.isEmpty()) {
+			pending.state = PendingActionState::Confirmed;
+			pending.receipt = pending.observed;
+			pending.view.error = Error::None;
+			confirmedLate = true;
+		}
 	}
 	std::erase_if(_pendingActions, [&](const PendingAction &pending) {
 		return pending.chat == chat
 			&& pending.state == PendingActionState::Confirmed
 			&& !pending.observed.isEmpty();
 	});
+	const auto stillUnconfirmed = std::ranges::any_of(
+		_pendingActions,
+		[&](const PendingAction &pending) {
+			return pending.chat == chat
+				&& !pending.isMacAction()
+				&& pending.state == PendingActionState::Unconfirmed;
+		});
+	const auto draft = _drafts.find(chat);
+	if (confirmedLate
+		&& !stillUnconfirmed
+		&& draft != _drafts.end()
+		&& draft->error == Error::SendUnconfirmed
+		&& !draft->sending) {
+		draft->error = Error::None;
+		changed = true;
+		// The section is in the middle of reading its history, so tell
+		// it and send what waits only after that.
+		const auto guard = QPointer(this);
+		crl::on_main([=] {
+			if (!guard) {
+				return;
+			}
+			_draftChanges.fire_copy(chat);
+			if (guard) {
+				dispatchText(chat);
+			}
+		});
+	}
 	return changed;
 }
 

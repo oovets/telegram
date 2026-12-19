@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
 class QJsonObject;
@@ -108,6 +109,37 @@ enum class Error {
 	MacActionUnconfirmed,
 	MessagesAccess,
 };
+
+// A sent text as Messages may store it back: composed (NFC), with plain
+// quotes and spaces, without invisible marks and with whitespace collapsed.
+// Two texts that compare equal this way are taken to be the same message.
+[[nodiscard]] inline QString ComparableSentText(QString text) {
+	text = text.normalized(QString::NormalizationForm_C);
+	auto result = QString();
+	result.reserve(text.size());
+	for (const auto ch : std::as_const(text)) {
+		switch (ch.unicode()) {
+		case 0x201C: case 0x201D: case 0x201E: case 0x201F:
+		case 0x00AB: case 0x00BB: case 0x2033:
+			result.push_back(QChar('"'));
+			continue;
+		case 0x2018: case 0x2019: case 0x201A: case 0x201B:
+		case 0x2032:
+			result.push_back(QChar('\''));
+			continue;
+		case 0x2028: case 0x2029:
+			result.push_back(QChar('\n'));
+			continue;
+		case 0xFE0E: case 0xFE0F: case 0xFFFC:
+			continue;
+		}
+		if (ch.category() == QChar::Other_Format) {
+			continue;
+		}
+		result.push_back(ch.isSpace() ? QChar(' ') : ch);
+	}
+	return result.simplified();
+}
 
 enum class MacActionType {
 	Reply,

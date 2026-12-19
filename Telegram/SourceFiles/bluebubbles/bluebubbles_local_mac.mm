@@ -197,9 +197,8 @@ static_assert(kMessageColumns.size() + 1 == size_t(Column::Count));
 		: path;
 }
 
-[[nodiscard]] QString ComparableText(QString text) {
-	text.replace(u"\r\n"_q, u"\n"_q);
-	return text.trimmed();
+[[nodiscard]] QString ComparableText(const QString &text) {
+	return ComparableSentText(text);
 }
 
 [[nodiscard]] QString MediaSuffix(const QString &mimeType, bool thumbnail) {
@@ -730,7 +729,8 @@ public:
 	[[nodiscard]] std::optional<QJsonObject> sentMessage(
 			const QStringList &chatGuids,
 			qint64 after,
-			const QString &text) {
+			const QString &text,
+			int *unmatched = nullptr) {
 		_failed = false;
 		auto placeholders = QStringList();
 		for (auto i = 0; i != chatGuids.size(); ++i) {
@@ -747,11 +747,16 @@ public:
 			query.bind(i + 2, chatGuids[i]);
 		}
 		const auto wanted = ComparableText(text);
+		auto skipped = 0;
 		while (query.next()) {
 			auto message = messageJson(query, false);
 			if (ComparableText(message.value(u"text"_q).toString()) == wanted) {
 				return message;
 			}
+			++skipped;
+		}
+		if (unmatched) {
+			*unmatched = skipped;
 		}
 		return std::nullopt;
 	}
@@ -1644,6 +1649,7 @@ void LocalStore::sendText(
 		auto body = QJsonObject();
 		auto error = Error::Connection;
 		auto scriptError = 0;
+		auto unmatched = 0;
 		@autoreleasepool {
 			auto database = Database(path);
 			const auto baseline = database.open()
@@ -1660,7 +1666,11 @@ void LocalStore::sendText(
 						? kSendConfirmTimeout
 						: kSendFailureCheck);
 				while (true) {
-					if (auto sent = database.sentMessage(guids, baseline, clean)) {
+					if (auto sent = database.sentMessage(
+							guids,
+							baseline,
+							clean,
+							&unmatched)) {
 						body = std::move(*sent);
 						error = Error::None;
 						break;
@@ -1676,10 +1686,15 @@ void LocalStore::sendText(
 		}
 		Post(alive, [=, done = std::move(done)]() mutable {
 			if (error != Error::None) {
+				// How many other texts this Mac sent to the chat meanwhile
+				// tells a text Messages stored differently from one it
+				// never stored.
 				LOG(("BlueBubbles: sending through Messages failed, "
-					"error %1, AppleScript error %2."
+					"error %1, AppleScript error %2, %3 other sent texts "
+					"in the chat."
 					).arg(int(error)
-					).arg(scriptError));
+					).arg(scriptError
+					).arg(unmatched));
 			}
 			done(body, error);
 		});
