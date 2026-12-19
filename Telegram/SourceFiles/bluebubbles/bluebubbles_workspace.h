@@ -109,6 +109,9 @@ public:
 	[[nodiscard]] const CachedHistory *cachedHistory(
 		const QString &guid) const;
 	void storeHistory(const QString &guid, CachedHistory history);
+	// Reads the newest chats' history in the background, so they open
+	// at once the first time too.
+	void prefetchHistories();
 	[[nodiscard]] rpl::producer<IncomingMessage> incomingMessages() const;
 	[[nodiscard]] ContactCard contact(const QString &address) const;
 	[[nodiscard]] rpl::producer<> contactsChanges() const;
@@ -231,6 +234,8 @@ private:
 	bool _groupAvatarLoading = false;
 	QHash<QString, qint64> _seenDates;
 	QHash<QString, CachedHistory> _historyCache;
+	std::unique_ptr<QObject> _prefetchContext;
+	QString _prefetching;
 	std::deque<QString> _historyCacheOrder;
 	rpl::variable<int> _unreadChats = 0;
 	rpl::lifetime _lifetime;

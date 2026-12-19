@@ -1,47 +1,72 @@
 # Telegram Desktop med iMessage
 
-En egen version av [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) 7.5.3 för Mac. Utöver vanliga Telegram finns följande:
+[Telegram Desktop](https://github.com/telegramdesktop/tdesktop) 7.5.3 för Mac med iMessage inbyggt: iMessage-knappen i sidoraden visar dina iMessage-chattar i samma fönster som Telegram.
 
 ![iMessage i Telegram, med exempeldata](docs/screenshot.png)
 
-*Skärmdumpen visar påhittade chattar från [`mac-build/demo`](mac-build/demo/make-sample-db.py).*
+*Skärmdumpen visar påhittade chattar.*
 
-## iMessage i Telegram
+## Krav
 
-- **iMessage i sidoraden:** en iMessage-knapp bredvid Telegrams mappar öppnar iMessage-chattarna i samma lista, med historik, bilder, svar och reaktioner (`Telegram/SourceFiles/bluebubbles/`). Knappen visar hur många chattar som har olästa meddelanden, och "All chats" heter Telegram.
-- **Snabbare byte mellan chattar:** de senaste chattarnas historik och bilder sparas i minnet.
-- **BlueBubbles-server** kan användas för att läsa och skicka iMessage från en annan dator.
-- **Lokalt på Macen:** om Telegram har Full Disk Access läses chattarna direkt från `~/Library/Messages/chat.db`, utan server.
-  - **Texter och filer** skickas genom Messages med AppleScript. Varje sändning bekräftas mot databasen.
-  - **Svar och reaktioner** går genom iMessage-CLI:t i `~/.local/libexec/tdesktop-imessage-cli`.
-- **Namn från Kontakter:** chattar visar namnen från macOS Kontakter i stället för nummer. Saknas ett namn där frågas BlueBubbles-servern.
-- **Notiser** visas även för iMessage.
+- En Mac med Apple Silicon, inloggad i Messages med iMessage påslaget.
+- Xcode med kommandoradsverktygen, och Rust (`rustup`).
+- Homebrew med:
 
-## Andra ändringar
+  ```bash
+  brew install git automake libtool cmake wget pkg-config gnu-tar ninja nasm meson qtbase ffmpeg@6 openal-soft
+  ```
 
-- **Ljudkrasch rättad:** notisljudet kraschar inte längre appen. Bygget använder alltid den lokala FFmpeg 6.1, inte Homebrews version.
-- **Data i Application Support:** appens data ligger i `~/Library/Application Support/Telegram Desktop/`, också i debug-byggen. Därför kan appen ligga i /Applications.
-- **En rad överst:** fönstret har bara en titelrad, även med Qt 6.9 och senare.
-- **Signering:** appen signeras med ett Apple Development-certifikat, så macOS behörigheter finns kvar efter varje nytt bygge.
+- Ett Apple Development-certifikat i nyckelringen, så att macOS behåller behörigheterna mellan byggen. Sätt annars `TELEGRAM_SIGN_IDENTITY=-`, men då måste behörigheterna ges på nytt efter varje bygge.
 
-## Bygga
+## Bygga och installera
 
-Se [`mac-build/README.md`](mac-build/README.md).
+Repot ska ligga i `~/tdesktop-mac/tdesktop`. Skripten körs från `~/tdesktop-mac`:
 
-Behörigheter som macOS frågar efter:
-- **Full Disk Access:** för att läsa Messages.
-- **Kontakter:** för namnen.
-- **Automation (Messages):** för att skicka.
-- **Hjälpmedel (Accessibility):** för svar och reaktioner.
+```bash
+cd ~/tdesktop-mac && ln -sf tdesktop/mac-build/*.sh tdesktop/mac-build/*.command .
+```
 
-### Demo med exempeldata
+Första gången hämtas och byggs beroendena, vilket tar en stund:
+
+```bash
+./fetch.sh && ./rust.sh && ./libs.sh rnnoise && ./libs.sh tg_owt && ./libs.sh tde2e && ./prepare-av.sh
+```
+
+Avsluta Telegram och bygg appen. Skriptet signerar den och installerar den i `/Applications`:
+
+```bash
+./build-local.sh
+```
+
+Mer om skripten finns i [`mac-build/README.md`](mac-build/README.md).
+
+## Första start
+
+Ge Telegram följande under **Systeminställningar → Integritet och säkerhet**, och starta sedan om appen:
+
+| Behörighet | Behövs för |
+| --- | --- |
+| Full Disk Access | att läsa iMessage från `~/Library/Messages/chat.db` |
+| Kontakter | att visa namn i stället för nummer |
+| Automation → Messages | att skicka texter och filer (macOS frågar vid första sändningen) |
+| Hjälpmedel | att svara på och reagera på meddelanden |
+
+Svar och reaktioner kräver också iMessage-CLI:t i `~/.local/libexec/tdesktop-imessage-cli`. Det ingår inte i repot. Texter och filer fungerar utan det.
+
+Utan Full Disk Access kan iMessage-delen i stället ansluta till en [BlueBubbles](https://bluebubbles.app)-server. Ange serverns adress och lösenord i iMessage-vyn.
+
+### Om något inte fungerar
+
+- **Loggen** finns i `~/Library/Application Support/Telegram Desktop/log.txt`. Raderna om iMessage börjar med `BlueBubbles:`.
+- **`API_ID_PUBLISHED_FLOOD` vid inloggning:** bygget använder Telegrams test-`api_id`, som inte tar emot nya inloggningar. Bygg med ett eget id genom `build-vendored.sh`, med `TDESKTOP_API_ID` och `TDESKTOP_API_HASH`.
+- **Inga chattar eller bara nummer:** kontrollera Full Disk Access och Kontakter, och starta om Telegram.
+
+## Demo med exempeldata
 
 ```bash
 python3 mac-build/demo/make-sample-db.py /tmp/sample-chat.db
 open -n /Applications/Telegram.app --env TDESKTOP_IMESSAGE_DB=/tmp/sample-chat.db
 ```
-
-Då läser iMessage-delen exempeldatabasen i stället för `~/Library/Messages/chat.db`.
 
 ## Licens
 

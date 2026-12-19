@@ -563,13 +563,47 @@ void ChatBackground::initialRead() {
 	}
 }
 
+// In dark themes this build paints the window, the chat list, the chat's
+// top bar, the compose area and the title bar in the side bar's grey.
+void ApplySideBarGrey() {
+	if (!Ui::IsDarkPalette(*style::main_palette::get())) {
+		return;
+	}
+	const auto grey = st::sideBarBg->c;
+	const auto targets = {
+		std::pair{ "windowBg", &st::windowBg },
+		std::pair{ "dialogsBg", &st::dialogsBg },
+		std::pair{ "topBarBg", &st::topBarBg },
+		std::pair{ "historyComposeAreaBg", &st::historyComposeAreaBg },
+		std::pair{ "titleBg", &st::titleBg },
+		std::pair{ "titleBgActive", &st::titleBgActive },
+	};
+	auto changed = false;
+	for (const auto &[name, color] : targets) {
+		if ((*color)->c != grey) {
+			style::main_palette::setColor(
+				QLatin1String(name),
+				uchar(grey.red()),
+				uchar(grey.green()),
+				uchar(grey.blue()),
+				uchar(grey.alpha()));
+			changed = true;
+		}
+	}
+	if (changed) {
+		style::internal::ResetIcons();
+	}
+}
+
 void ChatBackground::start() {
+	ApplySideBarGrey();
 	saveAdjustableColors();
 
 	_updates.events(
 	) | rpl::on_next([=](const BackgroundUpdate &update) {
 		refreshThemeWatcher();
 		if (update.paletteChanged()) {
+			ApplySideBarGrey();
 			style::NotifyPaletteChanged();
 		}
 	}, _lifetime);

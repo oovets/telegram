@@ -630,11 +630,15 @@ public:
 			qint64 limit,
 			QJsonObject &body) {
 		_failed = false;
-		auto query = messageStatement(
-			u"JOIN chat_message_join j ON j.message_id = m.ROWID "
-			"WHERE j.chat_id IN (SELECT ROWID FROM chat WHERE guid = ?)"_q
+		// One chat row, so SQLite can walk the join table's
+		// (chat_id, message_date) index backwards and stop at the limit
+		// instead of sorting the whole chat.
+		const auto tail = u"JOIN chat_message_join j ON j.message_id = m.ROWID "
+			"WHERE j.chat_id = (SELECT ROWID FROM chat WHERE guid = ?)"_q
 				+ (before > 0 ? u" AND j.message_date < ?"_q : QString())
-				+ u" ORDER BY j.message_date DESC LIMIT ?"_q);
+				+ u" ORDER BY j.message_date DESC LIMIT ?"_q;
+		logHistoryPlan(tail);
+		auto query = messageStatement(tail);
 		auto index = 1;
 		query.bind(index++, chatGuid);
 		if (before > 0) {
@@ -924,6 +928,26 @@ public:
 	}
 
 private:
+	// Logs once how SQLite reads a chat's history: index names only.
+	void logHistoryPlan(const QString &tail) {
+		if (_historyPlanLogged) {
+			return;
+		}
+		_historyPlanLogged = true;
+		auto ignored = false;
+		auto plan = Statement(_handle, (u"EXPLAIN QUERY PLAN "_q
+			+ _messageSelect
+			+ u" FROM message m LEFT JOIN handle h ON h.ROWID = m.handle_id "_q
+			+ tail).toUtf8(), ignored);
+		plan.bind(1, QString());
+		plan.bind(2, qint64(1));
+		auto steps = QStringList();
+		while (plan.next()) {
+			steps.push_back(plan.text(3));
+		}
+		LOG(("BlueBubbles: history query plan: %1").arg(steps.join(u"; "_q)));
+	}
+
 	// Says, once per change, why the unread messages of each chat count
 	// or not: chat row ids and numbers only, never names or texts.
 	void reportUnread(
@@ -1159,6 +1183,7 @@ private:
 	QSet<QString> _messageColumns;
 	QSet<QString> _chatColumns;
 	QString _lastUnreadReport;
+	bool _historyPlanLogged = false;
 	QSet<QString> _attachmentColumns;
 	std::optional<Statement> _participants;
 	std::optional<Statement> _attachments;
@@ -1566,6 +1591,10 @@ struct LocalStore::Private {
 	QString path;
 	std::shared_ptr<Worker> worker;
 	crl::queue queue;
+	// Chat histories read on their own connection, so opening a chat
+	// never waits behind a chat list refresh.
+	std::shared_ptr<Worker> historyWorker;
+	crl::queue historyQueue;
 	std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 	QFileSystemWatcher watcher;
 	base::Timer debounce;
@@ -1632,6 +1661,7 @@ std::unique_ptr<LocalStore> LocalStore::Open() {
 	auto d = std::make_unique<Private>();
 	d->path = path;
 	d->worker = std::make_shared<Worker>(path);
+	d->historyWorker = std::make_shared<Worker>(path);
 	const auto raw = d.get();
 	d->debounce.setCallback([=] {
 		raw->changes.fire({});
@@ -1685,7 +1715,12 @@ void LocalStore::request(
 		std::function<void(QJsonObject, Error)> done) {
 	const auto alive = Alive(_d->alive);
 	const auto chatGuid = ChatGuidFromHistoryPath(path);
-	_d->queue.async([=, worker = _d->worker, done = std::move(done)]() mutable {
+	const auto historyRead = !chatGuid.isEmpty();
+	const auto queued = crl::now();
+	auto &queue = historyRead ? _d->historyQueue : _d->queue;
+	const auto worker = historyRead ? _d->historyWorker : _d->worker;
+	queue.async([=, done = std::move(done)]() mutable {
+		const auto started = crl::now();
 		auto body = QJsonObject();
 		auto error = Error::Server;
 		@autoreleasepool {
@@ -1711,6 +1746,11 @@ void LocalStore::request(
 						qint64(1),
 						qint64(1000)),
 					body);
+				LOG(("BlueBubbles: a history read waited %1 ms and took "
+					"%2 ms for %3 messages."
+					).arg(started - queued
+					).arg(crl::now() - started
+					).arg(body.value(u"data"_q).toArray().size()));
 			}
 		}
 		Post(alive, [=, done = std::move(done)]() mutable {

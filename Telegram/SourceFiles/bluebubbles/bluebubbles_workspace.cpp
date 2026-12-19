@@ -30,6 +30,7 @@ constexpr auto kContactRetryInterval = 5 * 60 * crl::time(1000);
 constexpr auto kContactBatchSize = 32;
 // Chats whose newest messages stay in memory, and how many of each.
 constexpr auto kHistoryCacheChats = 20;
+constexpr auto kPrefetchChats = 8;
 constexpr auto kHistoryCacheMessages = 80;
 // Phone numbers that share this many final digits are one number written
 // two ways, such as +46 070... and +46 70...
@@ -213,6 +214,7 @@ Workspace::Workspace(Client &client)
 			}
 		}
 		_unreadChats = count;
+		prefetchHistories();
 	}, _lifetime);
 	if (!_client.readsLocally()) {
 		return;
@@ -337,6 +339,8 @@ void Workspace::resetChatList() {
 	_chatList = {};
 	_historyCache.clear();
 	_historyCacheOrder.clear();
+	_prefetchContext = nullptr;
+	_prefetching = QString();
 	_rawChats.clear();
 	_contacts.clear();
 	_pendingContacts.clear();
@@ -500,6 +504,66 @@ void Workspace::storeHistory(const QString &guid, CachedHistory history) {
 		_historyCache.remove(_historyCacheOrder.front());
 		_historyCacheOrder.pop_front();
 	}
+}
+
+void Workspace::prefetchHistories() {
+	if (!_client.readsLocally() || !_prefetching.isEmpty()) {
+		return;
+	}
+	auto newest = std::vector<const Chat*>();
+	for (const auto &chat : _chatList.chats) {
+		newest.push_back(&chat);
+	}
+	const auto count = std::min(newest.size(), size_t(kPrefetchChats));
+	std::ranges::partial_sort(
+		newest,
+		newest.begin() + count,
+		std::greater<>(),
+		[](const Chat *chat) { return chat->lastMessageDate; });
+	auto guid = QString();
+	for (auto i = size_t(); i != count; ++i) {
+		if (!_historyCache.contains(newest[i]->guid)) {
+			guid = newest[i]->guid;
+			break;
+		}
+	}
+	if (guid.isEmpty()) {
+		return;
+	}
+	if (!_prefetchContext) {
+		_prefetchContext = std::make_unique<QObject>();
+	}
+	_prefetching = guid;
+	_client.history(guid, 0, _prefetchContext.get(), [=](
+			std::vector<Message> messages,
+			Error error) {
+		_prefetching = QString();
+		if (error != Error::None) {
+			return;
+		}
+		// A chat opened meanwhile has stored its own, newer copy.
+		if (!_historyCache.contains(guid)) {
+			auto history = CachedHistory{
+				.latestLoadedDate = messages.empty()
+					? 0
+					: messages.front().date,
+				.hasEarlier = (messages.size() >= size_t(kHistoryPageSize))
+					&& messages.back().date > 0,
+			};
+			// As the chat keeps them: oldest first, each message once.
+			std::ranges::sort(messages, [](const Message &a, const Message &b) {
+				return std::tie(a.date, a.guid) < std::tie(b.date, b.guid);
+			});
+			const auto [first, last] = std::ranges::unique(
+				messages,
+				std::equal_to<>(),
+				&Message::guid);
+			messages.erase(first, last);
+			history.messages = std::move(messages);
+			storeHistory(guid, std::move(history));
+		}
+		prefetchHistories();
+	});
 }
 
 void Workspace::markChatSeen(const QString &guid) {
