@@ -3,11 +3,11 @@ set -euo pipefail
 cd "$(dirname "$0")/tdesktop"
 
 if [[ $(uname -s) != Darwin ]]; then
-    echo "Kör skriptet på en Mac med Xcode." >&2
+    echo "Run this script on a Mac with Xcode." >&2
     exit 1
 fi
 if [[ "$PWD" = *" "* ]]; then
-    echo "Packa upp projektet i en sökväg utan mellanslag." >&2
+    echo "Unpack the project to a path without spaces." >&2
     exit 1
 fi
 if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]]; then
@@ -21,7 +21,7 @@ if [[ -n "${TDESKTOP_API_ID:-}" || -n "${TDESKTOP_API_HASH:-}" ]]; then
     config=(-DTDESKTOP_API_TEST=OFF "-DTDESKTOP_API_ID=${TDESKTOP_API_ID:?API-id saknas}" "-DTDESKTOP_API_HASH=${TDESKTOP_API_HASH:?API-hash saknas}")
 elif [[ ! -f out/CMakeCache.txt ]]; then
     config=(-DTDESKTOP_API_TEST=ON)
-    echo "Använder Telegrams begränsade testuppgifter."
+    echo "Using Telegram's limited test credentials."
 fi
 python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 bash Telegram/build/prepare/mac.sh skip-release
@@ -37,4 +37,4 @@ fi
 python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 cmake --build out --config Debug --target Telegram
 test -x out/Debug/Telegram.app/Contents/MacOS/Telegram
-echo "Klar! Appen finns i $PWD/out/Debug/Telegram.app"
+echo "Done! The app is in $PWD/out/Debug/Telegram.app"
