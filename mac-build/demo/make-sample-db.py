@@ -4,8 +4,8 @@
     python3 make-sample-db.py /tmp/sample-chat.db
     open -n /Applications/Telegram.app --env TDESKTOP_IMESSAGE_DB=/tmp/sample-chat.db
 
-Every name is made up, and the numbers are from the 070-1740 6xx range
-that Swedish operators keep for fiction.
+Every name is made up, and the numbers are from the 555-01xx range kept
+for fiction in North America.
 """
 import sqlite3
 import sys
@@ -21,41 +21,41 @@ def apple_ns(minutes_ago):
 
 CHATS = [
     # (title, number or None for a group, [(minutes ago, from me, text)], unread)
-    ("Anna Berg", "+46701740605", [
-        (190, False, "Hej! Är du ledig på lördag?"),
-        (186, True, "Japp, inget inplanerat. Vad tänker du?"),
-        (180, False, "Fika vid vattnet och sedan en promenad runt ön ☀️"),
-        (171, True, "Låter perfekt. Vilken tid?"),
-        (165, False, "Elva? Jag tar med kanelbullar"),
-        (160, True, "Elva funkar, jag fixar kaffet"),
-        (14, False, "Glöm inte filten, det blåser vid bryggan"),
-        (12, False, "Och säg till Jonas att han också är välkommen!"),
+    ("Emma Clarke", "+12025550101", [
+        (190, False, "Hey! Are you free on Saturday?"),
+        (186, True, "Yep, nothing planned. What are you thinking?"),
+        (180, False, "Coffee by the lake and then a walk around the island ☀️"),
+        (171, True, "Sounds perfect. What time?"),
+        (165, False, "Eleven? I'll bring cinnamon buns"),
+        (160, True, "Eleven works, I'll sort out the coffee"),
+        (14, False, "Don't forget a blanket, it gets windy by the pier"),
+        (12, False, "And tell Jake he's welcome too!"),
     ], 2),
-    ("Jonas Lind", "+46701740612", [
-        (300, False, "Tack för igår!"),
-        (296, True, "Detsamma, det var riktigt kul"),
-        (35, True, "Anna undrar om du vill med på fika på lördag"),
+    ("Jake Miller", "+12025550112", [
+        (300, False, "Thanks for last night!"),
+        (296, True, "Likewise, it was a lot of fun"),
+        (35, True, "Emma wants to know if you're up for coffee on Saturday"),
     ], 0),
-    ("Familjen", None, [
-        (90, False, "Middag hos mormor på söndag kl 17"),
-        (61, True, "Vi kommer! Jag tar med efterrätt 🍰"),
+    ("Family", None, [
+        (90, False, "Dinner at Grandma's on Sunday at 5"),
+        (61, True, "We'll be there! I'll bring dessert 🍰"),
     ], 0),
-    ("Maja Ek", "+46701740627", [
-        (720, True, "Har du kvar boken jag lånade ut?"),
-        (650, False, "Ja! Jag lämnar den på måndag"),
-        (48, False, "Har du sett den nya utställningen på Moderna?"),
+    ("Mia Chen", "+12025550127", [
+        (720, True, "Do you still have the book I lent you?"),
+        (650, False, "Yes! I'll drop it off on Monday"),
+        (48, False, "Have you seen the new exhibition at the museum?"),
     ], 1),
-    ("Oskar Holm", "+46701740634", [
-        (1500, False, "Grattis på födelsedagen! 🎉"),
-        (1440, True, "Tack så mycket!"),
+    ("Oliver Hayes", "+12025550134", [
+        (1500, False, "Happy birthday! 🎉"),
+        (1440, True, "Thank you so much!"),
     ], 0),
-    ("Sara Nyström", "+46701740648", [
-        (2900, True, "Skickar bilderna ikväll"),
-        (2880, False, "Toppen, tack!"),
+    ("Sarah Novak", "+12025550148", [
+        (2900, True, "Sending the photos tonight"),
+        (2880, False, "Great, thanks!"),
     ], 0),
-    ("Klubben", None, [
-        (4400, False, "Träningen flyttas till torsdag"),
-        (4380, True, "Okej, jag är med"),
+    ("Book Club", None, [
+        (4400, False, "We're moving to Thursday this week"),
+        (4380, True, "OK, count me in"),
     ], 0),
 ]
 
@@ -95,7 +95,7 @@ def main(path):
             "handle", "chat", "chat_handle_join", "message",
             "chat_message_join", "attachment", "message_attachment_join"))
         + SCHEMA)
-    group_members = ["+46701740605", "+46701740612", "+46701740627"]
+    group_members = ["+12025550101", "+12025550112", "+12025550127"]
     handles = {}
 
     def handle(number):
