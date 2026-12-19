@@ -1055,7 +1055,8 @@ private:
 	[[nodiscard]] QJsonArray messageChatsJson(qint64 messageId) {
 		auto query = Statement(_handle, (u"SELECT c.ROWID, c.guid, "_q
 			+ chatColumn(u"display_name"_q).replace(u"display_name"_q, u"c.display_name"_q) + u", "_q
-			+ chatColumn(u"chat_identifier"_q).replace(u"chat_identifier"_q, u"c.chat_identifier"_q)
+			+ chatColumn(u"chat_identifier"_q).replace(u"chat_identifier"_q, u"c.chat_identifier"_q) + u", "_q
+			+ u"IFNULL("_q + chatAliasColumn(u"is_filtered"_q) + u", 0)"_q
 			+ u" FROM chat c JOIN chat_message_join j ON j.chat_id = c.ROWID"
 			" WHERE j.message_id = ?"_q).toUtf8(), _failed);
 		query.bind(1, messageId);
@@ -1065,6 +1066,8 @@ private:
 				{ u"guid"_q, query.text(1) },
 				{ u"displayName"_q, query.text(2) },
 				{ u"chatIdentifier"_q, query.text(3) },
+				// Messages files the chat under unknown senders or junk.
+				{ u"isFiltered"_q, query.integer(4) != 0 },
 				{ u"participants"_q, participantsJson(query.integer(0)) },
 			});
 		}

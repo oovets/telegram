@@ -1222,8 +1222,10 @@ BlueBubbles::Client &Application::blueBubbles() {
 					|| (window->widget()->sessionContent()
 						&& window->widget()->sessionContent()->splitChatGuid()
 							== incoming.chatGuid))) {
+				LOG(("BlueBubbles: no notification, the chat is open."));
 				return;
 			}
+			LOG(("BlueBubbles: a notification for an incoming message."));
 			const auto generation = client->generation();
 			const auto title = incoming.chatTitle.isEmpty()
 				? u"iMessage"_q
@@ -1262,6 +1264,8 @@ BlueBubbles::Client &Application::blueBubbles() {
 						target->widget()->setInnerFocus();
 						_notifications->clearAll();
 					} else if (const auto session = target->sessionController()) {
+						// The list beside the chat shows iMessage too.
+						session->showIMessageList(true);
 						session->showSection(
 							BlueBubbles::MakeSection(guid, title),
 							{ Window::SectionShow::Way::ClearStack, anim::type::instant });

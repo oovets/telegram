@@ -342,16 +342,20 @@ private:
 		.message = ParseMessage(value),
 		.rowId = value.value(u"originalROWID"_q).toInteger(),
 	};
+	auto filtered = false;
 	for (const auto &entry : value.value(u"chats"_q).toArray()) {
 		const auto chat = entry.toObject();
 		const auto guid = chat.value(u"guid"_q).toString();
 		if (IsSupportedChat(guid)) {
+			filtered = chat.value(u"isFiltered"_q).toBool();
 			result.chatGuid = guid;
 			result.chatTitle = ChatTitle(chat, guid);
 			break;
 		}
 	}
+	// Messages doesn't announce unknown senders or junk either.
 	result.incomingContent = !result.chatGuid.isEmpty()
+		&& !filtered
 		&& !result.message.guid.isEmpty()
 		&& !result.message.outgoing
 		&& !result.message.tapback

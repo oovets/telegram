@@ -289,6 +289,7 @@ PRIVATE
     bluebubbles/bluebubbles_client.cpp
     bluebubbles/bluebubbles_client.h
     bluebubbles/bluebubbles_local.h
+    bluebubbles/bluebubbles_local_linux.cpp
     bluebubbles/bluebubbles_local_mac.mm
     bluebubbles/bluebubbles_media.cpp
     bluebubbles/bluebubbles_media_view.cpp
