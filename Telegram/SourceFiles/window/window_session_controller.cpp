@@ -1843,6 +1843,9 @@ SessionController::SessionController(
 	}
 
 	_authedName = session->user()->name();
+	_iMessageListShown.changes() | rpl::on_next([=] {
+		widget()->updateTitle();
+	}, _lifetime);
 	session->changes().peerUpdates(
 		Data::PeerUpdate::Flag::FullInfo
 		| Data::PeerUpdate::Flag::Name

@@ -991,6 +991,10 @@ void MainWindow::updateTitle() {
 		setDialogTitle(separateSharedMediaTitle + suffix, nullptr);
 		return;
 	}
+	if (session && session->iMessageListShownCurrent()) {
+		setDialogTitle(u"iMessage"_q + suffix, nullptr);
+		return;
+	}
 	const auto key = session ? session->activeChatCurrent() : Dialogs::Key();
 	const auto thread = key ? key.thread() : nullptr;
 	if (!thread || settings.hideChatName) {
