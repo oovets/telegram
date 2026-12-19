@@ -1341,8 +1341,6 @@ private:
 	Ui::ChatStyle _chatStyle;
 	QWidget *_root = nullptr;
 	QLabel *_title = nullptr;
-	QLabel *_chatAvatar = nullptr;
-	QPushButton *_refresh = nullptr;
 	QWidget *_form = nullptr;
 	Ui::InputField *_url = nullptr;
 	Ui::PasswordInput *_password = nullptr;
@@ -1460,19 +1458,13 @@ Section::Section(
 	_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 	_title->setFont(st::blueBubblesTitleFont->f);
 	header->addWidget(_title, 1);
-	_chatAvatar = new QLabel(topBar);
-	_chatAvatar->setFixedSize(st::blueBubblesChatAvatarSize,
-		st::blueBubblesChatAvatarSize);
-	header->addWidget(_chatAvatar);
 	tr::lng_bluebubbles_title() | rpl::on_next([=](const QString &text) {
 		if (_selectedTitle.isEmpty()) {
 			_title->setText(text);
 		}
 	}, lifetime());
-	_refresh = AddButton(header, tr::lng_bluebubbles_refresh(), [=] {
-		refresh(true);
-	}, lifetime());
-	_refresh->setFlat(true);
+	// No photo or refresh button here: the list shows the photo, and the
+	// chat refreshes itself whenever the Messages database changes.
 
 	setupForm();
 	body->addWidget(_form, 1);
@@ -2033,7 +2025,6 @@ void Section::updateLayout() {
 	_title->setText(_selectedTitle.isEmpty()
 		? tr::lng_bluebubbles_title(tr::now)
 		: _selectedTitle);
-	_refresh->setVisible(!_editingSettings && selected);
 	SetSectionChildVisible(_composerBar, !_editingSettings && selected);
 	_older->setVisible(selected && _hasEarlier);
 	if (!_editingSettings) {
@@ -2047,19 +2038,12 @@ void Section::updateChatIdentity() {
 	const auto chat = std::ranges::find(chats, _selected, &Chat::guid);
 	if (chat == chats.end()) {
 		_group = false;
-		_chatAvatar->hide();
 		return;
 	}
 	_group = chat->isGroup;
 	if (!chat->title.isEmpty()) {
 		_selectedTitle = chat->title;
 		_title->setText(_selectedTitle);
-	}
-	_chatAvatar->setVisible(!chat->avatar.isNull());
-	if (!chat->avatar.isNull()) {
-		_chatAvatar->setPixmap(AvatarPixmap(
-			chat->avatar,
-			st::blueBubblesChatAvatarSize));
 	}
 }
 
