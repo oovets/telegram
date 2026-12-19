@@ -86,6 +86,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/tooltip.h"
 #include "ui/gl/gl_detection.h"
 #include "ui/text/text_options.h"
+#include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
 #include "ui/effects/spoiler_mess.h"
 #include "ui/cached_round_corners.h"
 #include "ui/power_saving.h"
@@ -1253,6 +1255,40 @@ BlueBubbles::Client &Application::blueBubbles() {
 					: mime.startsWith(u"audio/")
 					? tr::lng_in_dlg_audio(tr::now)
 					: tr::lng_in_dlg_file(tr::now);
+			}
+			if (controller && !passcodeLocked() && !screenIsLocked()
+				&& !window->widget()->isMinimized()
+				&& window->widget()->isActive()
+				&& !controller->iMessageListShownCurrent()) {
+				// The Telegram chats are shown, so the iMessage is shown
+				// inside the window as well.
+				LOG(("BlueBubbles: an iMessage shown in the Telegram view."));
+				const auto weak = base::make_weak(controller);
+				auto shown = TextWithEntities{ (author == title)
+					? text
+					: (author + u": "_q + text) };
+				controller->showToast({
+					.title = u"iMessage \u00B7 "_q + title,
+					.text = Ui::Text::Link(std::move(shown)),
+					.filter = [=, guid = incoming.chatGuid](
+							const ClickHandlerPtr &,
+							Qt::MouseButton) {
+						const auto strong = weak.get();
+						if (strong && client->generation() == generation) {
+							strong->showIMessageList(true);
+							strong->showSection(
+								BlueBubbles::MakeSection(guid, title),
+								{
+									Window::SectionShow::Way::ClearStack,
+									anim::type::instant,
+								});
+						}
+						return false;
+					},
+					.maxlines = 3,
+					.attach = RectPart::Top,
+					.duration = 5 * crl::time(1000),
+				});
 			}
 			_notifications->showLocalMessage(
 				title,

@@ -206,6 +206,7 @@ private:
 
 	[[nodiscard]] SkipState skipNotification(
 		Data::ItemNotification notification) const;
+	void showInWindowFromOtherMode(not_null<HistoryItem*> item) const;
 	[[nodiscard]] bool allowsNotifications(
 		not_null<Main::Session*> session) const;
 	[[nodiscard]] SkipState computeSkipState(

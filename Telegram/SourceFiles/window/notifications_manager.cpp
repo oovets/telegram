@@ -45,6 +45,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/notifications_manager_default.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+#include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
 
 #include <QtGui/QWindow>
 #include <QtGui/QGuiApplication>
@@ -515,6 +517,10 @@ void System::schedule(Data::ItemNotification notification) {
 	}
 	const auto ready = (skip.value != SkipState::Unknown)
 		&& item->notificationReady();
+	if (type == Data::ItemNotificationType::Message
+		&& skip.value == SkipState::DontSkip) {
+		showInWindowFromOtherMode(item);
+	}
 
 	const auto minimalDelay = (type == Data::ItemNotificationType::Reaction
 		|| type == Data::ItemNotificationType::PollVote)
@@ -565,6 +571,55 @@ void System::schedule(Data::ItemNotification notification) {
 			_waitTimer.callOnce(timing.delay);
 		}
 	}
+}
+
+void System::showInWindowFromOtherMode(not_null<HistoryItem*> item) const {
+	// While the iMessage list is shown the Telegram chats are hidden, so a
+	// new Telegram message is shown inside the window as well.
+	if (item->out() || Core::App().passcodeLocked()) {
+		return;
+	}
+	const auto history = item->history();
+	const auto window = Core::App().windowFor(history->peer);
+	const auto controller = window ? window->sessionController() : nullptr;
+	if (!controller
+		|| !controller->iMessageListShownCurrent()
+		|| !window->widget()->isActive()
+		|| window->widget()->isMinimized()) {
+		return;
+	}
+	const auto thread = base::make_weak(item->notificationThread());
+	const auto name = history->peer->name();
+	const auto from = item->from();
+	const auto author = (from && from != history->peer)
+		? from->name()
+		: QString();
+	auto text = item->notificationText();
+	auto shown = author.isEmpty()
+		? std::move(text)
+		: TextWithEntities{ author + u": "_q }.append(std::move(text));
+	const auto weak = base::make_weak(controller);
+	const auto itemId = item->id;
+	LOG(("Notifications: a Telegram message shown in the iMessage view."));
+	controller->showToast({
+		.title = u"Telegram \u00B7 "_q + name,
+		.text = Ui::Text::Link(std::move(shown)),
+		.filter = [=](const ClickHandlerPtr &, Qt::MouseButton) {
+			const auto strong = weak.get();
+			const auto target = thread.get();
+			if (strong && target) {
+				strong->showIMessageList(false);
+				strong->showThread(
+					target,
+					itemId,
+					SectionShow::Way::ClearStack);
+			}
+			return false;
+		},
+		.maxlines = 3,
+		.attach = RectPart::Top,
+		.duration = 5 * crl::time(1000),
+	});
 }
 
 void System::clearAll() {
