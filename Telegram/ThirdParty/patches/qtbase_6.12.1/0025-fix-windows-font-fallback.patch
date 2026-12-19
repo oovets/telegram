@@ -1,0 +1,42 @@
+diff --git a/src/gui/text/windows/qwindowsfontdatabasebase.cpp b/src/gui/text/windows/qwindowsfontdatabasebase.cpp
+index d4e2664e108..31dc3f60917 100644
+--- a/src/gui/text/windows/qwindowsfontdatabasebase.cpp
++++ b/src/gui/text/windows/qwindowsfontdatabasebase.cpp
+@@ -969,9 +969,13 @@ QString QWindowsFontDatabaseBase::familyForStyleHint(QFont::StyleHint styleHint)
+ 
+ static const char *other_tryFonts[] = {
+     "Arial",
++    "Yu Gothic UI",
+     "MS UI Gothic",
++    "Malgun Gothic",
+     "Gulim",
++    "Microsoft YaHei UI",
+     "SimSun",
++    "Microsoft JhengHei UI",
+     "PMingLiU",
+     "Arial Unicode MS",
+     0
+@@ -989,6 +993,7 @@ static const char *jp_tryFonts [] = {
+ };
+ 
+ static const char *ch_CN_tryFonts [] = {
++    "Microsoft YaHei UI",
+     "SimSun",
+     "Arial",
+     "PMingLiU",
+@@ -999,6 +1004,7 @@ static const char *ch_CN_tryFonts [] = {
+ };
+ 
+ static const char *ch_TW_tryFonts [] = {
++    "Microsoft JhengHei UI",
+     "PMingLiU",
+     "Arial",
+     "SimSun",
+@@ -1025,6 +1031,7 @@ QStringList QWindowsFontDatabaseBase::extraTryFontsForFamily(const QString &fami
+ {
+     QStringList result;
+     if (!QFontDatabase::writingSystems(family).contains(QFontDatabase::Symbol)) {
++        result << systemDefaultFont().family();
+         if (!tryFonts) {
+             LANGID lid = GetUserDefaultLangID();
+             switch (lid&0xff) {

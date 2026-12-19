@@ -1,0 +1,15 @@
+diff --git a/configure b/configure
+index 86a2437265..ffd10a0b99 100755
+--- a/configure
++++ b/configure
+@@ -6517,8 +6517,8 @@ if enabled_any arm aarch64 || enabled_all ppc altivec && enabled asm; then
+     [ $target_os = "darwin" ] && gaspp_as_type="apple-$gaspp_as_type"
+ 
+     test "${as#*gas-preprocessor.pl}" != "$as" ||
+-    test_cmd gas-preprocessor.pl -arch $arch -as-type $gaspp_as_type -- ${as:=$cc} $as_noop &&
+-        gas="${gas:=gas-preprocessor.pl} -arch $arch -as-type $gaspp_as_type -- ${as:=$cc}"
++    test_cmd ../gas-preprocessor/gas-preprocessor.pl -arch $arch -as-type $gaspp_as_type -- ${as:=$cc} $as_noop &&
++        gas="${gas:=../gas-preprocessor/gas-preprocessor.pl} -verbose -arch $arch -as-type $gaspp_as_type -- ${as:=$cc}"
+ 
+     if ! check_gas ; then
+         as=${gas:=$as}

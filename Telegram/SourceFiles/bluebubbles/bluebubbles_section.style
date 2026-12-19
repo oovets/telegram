@@ -1,0 +1,32 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+using "ui/basic.style";
+using "ui/chat/chat.style";
+using "ui/widgets/widgets.style";
+
+blueBubblesPadding: margins(16px, 12px, 16px, 12px);
+blueBubblesSpacing: 8px;
+blueBubblesHistoryMargins: margins(18px, 10px, 18px, 10px);
+blueBubblesMessageSpacing: 5px;
+blueBubblesBubbleSpacing: 2px;
+blueBubblesBubbleShadow: 1px;
+blueBubblesMessageBody: FlatLabel(defaultFlatLabel) {
+	minWidth: 1px;
+	style: messageTextStyle;
+}
+blueBubblesDayRadius: 12px;
+blueBubblesFormWidth: 416px;
+blueBubblesTitleFont: font(16px semibold);
+blueBubblesStatusFont: font(12px);
+blueBubblesMediaSize: size(320px, 188px);
+blueBubblesMediaRadius: 8px;
+blueBubblesFileHeight: 52px;
+blueBubblesLinkMargins: margins(10px, 6px, 6px, 6px);
+blueBubblesLinkBarWidth: 3px;
+blueBubblesChatAvatarSize: 36px;
+blueBubblesAuthorAvatarSize: 20px;

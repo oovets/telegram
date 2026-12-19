@@ -1,0 +1,258 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Date: Wed, 22 Oct 2026 12:00:00
+Subject: [PATCH] follow the windows font smoothing setting in directwrite
+
+Turning off "Smooth edges of screen fonts" in Windows makes GDI draw text
+without antialiasing, but the DirectWrite engine never reads that setting,
+only the smoothing type, ClearType or standard, and keeps antialiasing
+every glyph. At a device pixel ratio of 1 that leaves all text smoothed
+with the DirectWrite font database, the default since Qt 6.8, and some of
+it with the GDI one, which since the fix for QTBUG-119995 creates
+DirectWrite engines there for fonts that need a simulated style, such as
+the italic of a font without an italic face.
+
+Read SPI_GETFONTSMOOTHING with the other smoothing settings and, while it
+is off and the device pixel ratio is 1, render aliased glyphs the way the
+engine already does for QFont::NoAntialias, which also keeps glyphs on
+whole pixels. Scaled text keeps antialiasing, as with Qt 5, because Qt
+lays it out in logical pixels and the scale would stretch the rounded
+advances. Color glyphs stay antialiased.
+
+Standard smoothing has no glyphs of its own either: the grayscale masks
+are made from ClearType renders with qGray, a luminance weighting that
+counts the left third of a pixel twice as much as the right one. With
+IDWriteFactory2, render them with DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+which takes the 1x1 texture, and measure their bounds with the same
+analysis rather than a ClearType one.
+
+diff --git a/src/gui/text/windows/qwindowsfontdatabase.cpp b/src/gui/text/windows/qwindowsfontdatabase.cpp
+index 3a1f9557574..c2d4107f8ca 100644
+--- a/src/gui/text/windows/qwindowsfontdatabase.cpp
++++ b/src/gui/text/windows/qwindowsfontdatabase.cpp
+@@ -74,6 +74,9 @@ QWindowsFontEngineData::QWindowsFontEngineData()
+     UINT result = 0;
+     if (SystemParametersInfo(SPI_GETFONTSMOOTHINGTYPE, 0, &result, 0))
+         clearTypeEnabled = (result == FE_FONTSMOOTHINGCLEARTYPE);
++    BOOL smoothing = TRUE;
++    if (SystemParametersInfo(SPI_GETFONTSMOOTHING, 0, &smoothing, 0))
++        fontSmoothingEnabled = (smoothing != FALSE);
+ 
+     const qreal gray_gamma = 2.31;
+     for (int i=0; i<256; ++i)
+diff --git a/src/gui/text/windows/qwindowsfontdatabasebase_p.h b/src/gui/text/windows/qwindowsfontdatabasebase_p.h
+index 2c5f8f63c8b..489d3f30775 100644
+--- a/src/gui/text/windows/qwindowsfontdatabasebase_p.h
++++ b/src/gui/text/windows/qwindowsfontdatabasebase_p.h
+@@ -43,6 +43,7 @@ public:
+     uint pow_gamma[256];
+ 
+     bool clearTypeEnabled = false;
++    bool fontSmoothingEnabled = true;
+     qreal fontSmoothingGamma;
+     HDC hdc = 0;
+ #if QT_CONFIG(directwrite)
+diff --git a/src/gui/text/windows/qwindowsfontenginedirectwrite.cpp b/src/gui/text/windows/qwindowsfontenginedirectwrite.cpp
+index 2ee1d6e96b1..1367a469dcc 100644
+--- a/src/gui/text/windows/qwindowsfontenginedirectwrite.cpp
++++ b/src/gui/text/windows/qwindowsfontenginedirectwrite.cpp
+@@ -228,9 +228,16 @@ bool QWindowsFontEngineDirectWrite::useSymmetricAntialiasing() const
+     return m_useSymmetricAntialiasing;
+ }
+ 
++bool QWindowsFontEngineDirectWrite::fontSmoothingDisabled(const QFontDef &fontDef) const
++{
++    return (fontDef.styleStrategy & QFont::NoAntialias)
++            || (!m_fontEngineData->fontSmoothingEnabled
++                && qFuzzyCompare(qApp->devicePixelRatio(), 1.0));
++}
++
+ DWRITE_RENDERING_MODE QWindowsFontEngineDirectWrite::hintingPreferenceToRenderingMode(const QFontDef &fontDef) const
+ {
+-    if ((fontDef.styleStrategy & QFont::NoAntialias) && glyphFormat != QFontEngine::Format_ARGB)
++    if (fontSmoothingDisabled(fontDef) && glyphFormat != QFontEngine::Format_ARGB)
+         return DWRITE_RENDERING_MODE_ALIASED;
+ 
+     QFont::HintingPreference hintingPreference = determineHinting(fontDef);
+@@ -801,7 +808,7 @@ QImage QWindowsFontEngineDirectWrite::alphaMapForGlyph(glyph_t glyph,
+                                                        const QFixedPoint &subPixelPosition,
+                                                        const QTransform &t)
+ {
+-    QImage im = imageForGlyph(glyph, subPixelPosition, glyphMargin(Format_A8), t);
++    QImage im = imageForGlyph(glyph, subPixelPosition, glyphMargin(Format_A8), t, QColor(), true);
+ 
+     if (!im.isNull()) {
+         QImage alphaMap(im.width(), im.height(), QImage::Format_Alpha8);
+@@ -831,7 +838,7 @@ QImage QWindowsFontEngineDirectWrite::alphaMapForGlyph(glyph_t glyph,
+ bool QWindowsFontEngineDirectWrite::supportsHorizontalSubPixelPositions() const
+ {
+     QFont::HintingPreference hinting = determineHinting(fontDef);
+-    return (hinting != QFont::PreferFullHinting && !(fontDef.styleStrategy & QFont::NoAntialias));
++    return (hinting != QFont::PreferFullHinting && !fontSmoothingDisabled(fontDef));
+ }
+ 
+ QFontEngine::Properties QWindowsFontEngineDirectWrite::properties() const
+@@ -907,7 +914,10 @@ bool QWindowsFontEngineDirectWrite::renderColr0GlyphRun(QImage *image,
+     }
+ 
+     if (!qFuzzyIsNull(a))
+-        renderGlyphRun(image, r, g, b, a, colorGlyphsAnalysis.Get(), boundingRect, renderMode);
++        renderGlyphRun(image, r, g, b, a, colorGlyphsAnalysis.Get(), boundingRect,
++                       renderMode == DWRITE_RENDERING_MODE_ALIASED
++                           ? DWRITE_TEXTURE_ALIASED_1x1
++                           : DWRITE_TEXTURE_CLEARTYPE_3x1);
+ 
+     return true;
+ }
+@@ -1629,7 +1639,8 @@ QImage QWindowsFontEngineDirectWrite::imageForGlyph(glyph_t t,
+                                                     const QFixedPoint &subPixelPosition,
+                                                     int margin,
+                                                     const QTransform &originalTransform,
+-                                                    const QColor &color)
++                                                    const QColor &color,
++                                                    bool grayscale)
+ {
+     UINT16 glyphIndex = t;
+     FLOAT glyphAdvance = 0;
+@@ -1688,16 +1699,20 @@ QImage QWindowsFontEngineDirectWrite::imageForGlyph(glyph_t t,
+                     renderMode,
+                     measureMode,
+                     gridFitMode,
+-                    DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE,
++                    grayscale && renderMode != DWRITE_RENDERING_MODE_ALIASED
++                        ? DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE
++                        : DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE,
+                     0.0, 0.0,
+                     &glyphAnalysis
+                     );
+     }
++    // Grayscale antialiasing needs IDWriteFactory2
++    grayscale = grayscale && factory2 && renderMode != DWRITE_RENDERING_MODE_ALIASED;
+ 
+     if (SUCCEEDED(hr)) {
+         QRect rect = paintGraphBounds(t, transform);
+         if (rect.isEmpty())
+-            rect = alphaTextureBounds(t, transform);
++            rect = alphaTextureBounds(t, transform, grayscale);
+         if (rect.isEmpty())
+             rect = colorBitmapBounds(t, transform);
+ 
+@@ -1750,7 +1765,9 @@ QImage QWindowsFontEngineDirectWrite::imageForGlyph(glyph_t t,
+                            a,
+                            glyphAnalysis.Get(),
+                            boundingRect,
+-                           renderMode);
++                           renderMode == DWRITE_RENDERING_MODE_ALIASED || grayscale
++                               ? DWRITE_TEXTURE_ALIASED_1x1
++                               : DWRITE_TEXTURE_CLEARTYPE_3x1);
+         }
+ 
+         return image;
+@@ -1767,7 +1784,7 @@ void QWindowsFontEngineDirectWrite::renderGlyphRun(QImage *destination,
+                                                    float a,
+                                                    IDWriteGlyphRunAnalysis *glyphAnalysis,
+                                                    const QRect &boundingRect,
+-                                                   DWRITE_RENDERING_MODE renderMode) const
++                                                   DWRITE_TEXTURE_TYPE textureType) const
+ {
+     const int width = destination->width();
+     const int height = destination->height();
+@@ -1788,9 +1805,7 @@ void QWindowsFontEngineDirectWrite::renderGlyphRun(QImage *destination,
+         BYTE *alphaValues = alphaValueArray.data();
+         memset(alphaValues, 0, size);
+ 
+-        HRESULT hr = glyphAnalysis->CreateAlphaTexture(renderMode == DWRITE_RENDERING_MODE_ALIASED
+-                                                               ? DWRITE_TEXTURE_ALIASED_1x1
+-                                                               : DWRITE_TEXTURE_CLEARTYPE_3x1,
++        HRESULT hr = glyphAnalysis->CreateAlphaTexture(textureType,
+                                                        &rect,
+                                                        alphaValues,
+                                                        size);
+@@ -1816,7 +1831,7 @@ void QWindowsFontEngineDirectWrite::renderGlyphRun(QImage *destination,
+                                         qRound(qAlpha(currentRgb) * (1.0 - averageAlpha) + averageAlpha * 255));
+                     }
+                 }
+-            } else if (renderMode == DWRITE_RENDERING_MODE_ALIASED) {
++            } else if (textureType == DWRITE_TEXTURE_ALIASED_1x1) {
+                 for (int y = 0; y < height; ++y) {
+                     uint *dest = reinterpret_cast<uint *>(destination->scanLine(y));
+                     BYTE *src = alphaValues + width * y;
+@@ -1941,7 +1956,8 @@ QString QWindowsFontEngineDirectWrite::fontNameSubstitute(const QString &familyN
+ }
+ 
+ QRect QWindowsFontEngineDirectWrite::alphaTextureBounds(glyph_t glyph,
+-                                                        const DWRITE_MATRIX &transform)
++                                                        const DWRITE_MATRIX &transform,
++                                                        bool grayscale)
+ {
+     UINT16 glyphIndex = glyph;
+     FLOAT glyphAdvance = 0;
+@@ -1969,6 +1985,7 @@ QRect QWindowsFontEngineDirectWrite::alphaTextureBounds(glyph_t glyph,
+     ComPtr<IDWriteFactory2> factory2 = nullptr;
+     HRESULT hr = m_fontEngineData->directWriteFactory->QueryInterface(__uuidof(IDWriteFactory2),
+                                                                       &factory2);
++    grayscale = grayscale && SUCCEEDED(hr) && renderMode != DWRITE_RENDERING_MODE_ALIASED;
+ 
+     ComPtr<IDWriteGlyphRunAnalysis> glyphAnalysis;
+     if (SUCCEEDED(hr)) {
+@@ -1978,7 +1995,8 @@ QRect QWindowsFontEngineDirectWrite::alphaTextureBounds(glyph_t glyph,
+             renderMode,
+             measureMode,
+             gridFitMode,
+-            DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE,
++            grayscale ? DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE
++                      : DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE,
+             0.0, 0.0,
+             &glyphAnalysis
+             );
+@@ -1997,6 +2015,7 @@ QRect QWindowsFontEngineDirectWrite::alphaTextureBounds(glyph_t glyph,
+     if (SUCCEEDED(hr)) {
+         RECT rect;
+         hr = glyphAnalysis->GetAlphaTextureBounds(renderMode == DWRITE_RENDERING_MODE_ALIASED
++                                                          || grayscale
+                                                       ? DWRITE_TEXTURE_ALIASED_1x1
+                                                       : DWRITE_TEXTURE_CLEARTYPE_3x1,
+                                                   &rect);
+@@ -2093,7 +2112,7 @@ glyph_metrics_t QWindowsFontEngineDirectWrite::alphaMapBoundingBox(glyph_t glyph
+ 
+     // Then try general approach (works with regular truetype glyphs as well as COLRv0)
+     if (rect.isEmpty())
+-        rect = alphaTextureBounds(glyph, transform);
++        rect = alphaTextureBounds(glyph, transform, format != Format_A32 && format != Format_ARGB);
+ 
+     // If this fails, we check if it is an embedded color bitmap
+     if (rect.isEmpty())
+diff --git a/src/gui/text/windows/qwindowsfontenginedirectwrite_p.h b/src/gui/text/windows/qwindowsfontenginedirectwrite_p.h
+index c9f05fecd51..bb0b4de5d3e 100644
+--- a/src/gui/text/windows/qwindowsfontenginedirectwrite_p.h
++++ b/src/gui/text/windows/qwindowsfontenginedirectwrite_p.h
+@@ -130,7 +130,7 @@ private:
+ #endif
+ 
+     QRect paintGraphBounds(glyph_t glyph, const DWRITE_MATRIX &transform) const;
+-    QRect alphaTextureBounds(glyph_t glyph, const DWRITE_MATRIX &transform);
++    QRect alphaTextureBounds(glyph_t glyph, const DWRITE_MATRIX &transform, bool grayscale);
+     QRect colorBitmapBounds(glyph_t glyph, const DWRITE_MATRIX &transform);
+     bool renderColr0GlyphRun(QImage *image,
+                              const DWRITE_COLOR_GLYPH_RUN *colorGlyphRun,
+@@ -151,7 +151,8 @@ private:
+                          const QFixedPoint &subPixelPosition,
+                          int margin,
+                          const QTransform &xform,
+-                         const QColor &color = QColor());
++                         const QColor &color = QColor(),
++                         bool grayscale = false);
+     void collectMetrics();
+     void renderGlyphRun(QImage *destination,
+                         float r,
+@@ -160,9 +161,10 @@ private:
+                         float a,
+                         IDWriteGlyphRunAnalysis *glyphAnalysis,
+                         const QRect &boundingRect,
+-                        DWRITE_RENDERING_MODE renderMode) const;
++                        DWRITE_TEXTURE_TYPE textureType) const;
+     static QString filenameFromFontFile(IDWriteFontFile *fontFile);
+     DWRITE_RENDERING_MODE hintingPreferenceToRenderingMode(const QFontDef &fontDef) const;
++    bool fontSmoothingDisabled(const QFontDef &fontDef) const;
+ 
+     const QSharedPointer<QWindowsFontEngineData> m_fontEngineData;
+ 

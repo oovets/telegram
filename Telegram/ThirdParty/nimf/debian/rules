@@ -1,0 +1,47 @@
+#!/usr/bin/make -f
+# -*- makefile -*-
+# Uncomment this to turn on verbose mode.
+#export DH_VERBOSE=1
+
+%:
+	dh $@ --with autoreconf
+
+override_dh_autoreconf:
+	./autogen.sh
+	# stale libtool artifacts cause wrong install libdir (/usr/local) to be embedded
+	# ensure a clean rebuild of modules so .la files are regenerated with correct --prefix/--libdir
+	find . -name '*.la' -delete
+	find . -name '*.lo' -delete
+	find . -name '*.o' -delete
+	find . -name '.libs' -type d -prune -exec rm -rf {} +
+
+override_dh_auto_configure:
+	dh_auto_configure -- --prefix=/usr --with-im-config-data --enable-gtk-doc --enable-gtk4 --libdir=/usr/lib/$(DEB_HOST_MULTIARCH)
+
+override_dh_auto_install:
+	dh_auto_install
+	# Install systemd user service
+	install -D -m 644 debian/nimf.service debian/tmp/usr/lib/systemd/user/nimf.service
+	# Install XDG autostart file
+	install -D -m 644 debian/nimf-autostart.desktop debian/tmp/etc/xdg/autostart/nimf-autostart.desktop
+
+override_dh_auto_clean:
+	rm -rf $(STAMP_DIR) $(SOURCE_DIR)
+	dh_clean
+
+override_dh_clean:
+	dh_clean
+	rm -rf autom4te.cache
+	rm -f aclocal.m4 config.log config.status
+	rm -rf debian/tmp
+	
+override_dh_shlibdeps:
+	# Skip Qt ABI virtual packages that are Ubuntu-specific
+	dh_shlibdeps --dpkg-shlibdeps-params="--ignore-missing-info -xqt6-base-abi -xqtbase-abi-5-15-13"
+	# Make Qt dependencies flexible for different distributions
+	sed -i 's/libqt6gui6t64/libqt6gui6t64 | libqt6gui6/g' debian/nimf.substvars || true
+	sed -i 's/libqt6widgets6t64/libqt6widgets6t64 | libqt6widgets6/g' debian/nimf.substvars || true 
+
+override_dh_auto_test:
+# 	dh_auto_test || true
+	echo "Skipping tests"	

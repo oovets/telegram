@@ -1,0 +1,115 @@
+// This file is part of Desktop App Toolkit,
+// a set of libraries for developing nice desktop applications.
+//
+// For license and copyright information please follow this link:
+// https://github.com/desktop-app/legal/blob/master/LEGAL
+//
+#pragma once
+
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/menu/menu.h"
+#include "ui/widgets/menu/menu_common.h"
+#include "styles/style_widgets.h"
+
+namespace Ui::Menu {
+
+class Menu;
+
+class ItemBase : public RippleButton {
+public:
+	ItemBase(not_null<Menu*> parent, const style::Menu &st);
+
+	Qt::FocusPolicy accessibilityFocusPolicy() override {
+		return Qt::ClickFocus;
+	}
+
+	TriggeredSource lastTriggeredSource() const;
+
+	rpl::producer<CallbackData> selects();
+	void setSelected(
+		bool selected,
+		TriggeredSource source = TriggeredSource::Mouse);
+	bool isSelected() const;
+
+	int index() const;
+	void setIndex(int index);
+
+	void setClicked(TriggeredSource source = TriggeredSource::Mouse);
+
+	rpl::producer<CallbackData> clicks();
+
+	void setActionTriggered(Fn<void()> callback);
+	void setClickedCallback(Fn<void()> callback) = delete;
+
+	void setPreventClose(bool prevent);
+	bool preventClose() const;
+
+	rpl::producer<int> minWidthValue() const;
+	int minWidth() const;
+	void setMinWidth(int w);
+
+	virtual void handleKeyPress(not_null<QKeyEvent*> e) {
+	}
+
+	[[nodiscard]] virtual bool isEnabled() const;
+	[[nodiscard]] virtual bool isSeparator() const;
+
+	[[nodiscard]] const QString &text() const;
+	virtual void setText(const QString &text);
+	[[nodiscard]] bool hasSubmenu() const;
+	virtual void setHasSubmenu(bool value);
+
+	[[nodiscard]] bool isCheckable() const;
+	[[nodiscard]] bool isChecked() const;
+	void setCheckable(bool checkable);
+	void setChecked(bool checked);
+	AccessibilityState accessibilityState() const override;
+	QStringList accessibilityActionNames() override;
+	void accessibilityDoAction(const QString &name) override;
+
+	virtual void trigger();
+
+	virtual void finishAnimating();
+
+protected:
+	virtual void invokeHandler();
+	virtual void checkStateChanged() {
+	}
+
+	void fitToMenuWidth();
+
+	void enableMouseSelecting();
+	void enableMouseSelecting(not_null<RpWidget*> widget);
+
+	virtual int contentHeight() const = 0;
+
+	void keyPressEvent(QKeyEvent *e) override;
+	void keyReleaseEvent(QKeyEvent *e) override;
+	void mousePressEvent(QMouseEvent *e) override;
+	void mouseMoveEvent(QMouseEvent *e) override;
+	void mouseReleaseEvent(QMouseEvent *e) override;
+
+private:
+	QString _label;
+	bool _hasSubmenu = false;
+	bool _checkable = false;
+	bool _checked = false;
+	bool _mousePressed = false;
+	int _index = -1;
+
+	rpl::variable<bool> _selected = false;
+	rpl::event_stream<> _clicks;
+
+	rpl::variable<int> _minWidth = 0;
+
+	TriggeredSource _lastTriggeredSource = TriggeredSource::Mouse;
+
+	bool _preventClose = false;
+
+	std::shared_ptr<Fn<void()>> _triggered;
+
+	Menu *_menu = nullptr;
+
+};
+
+} // namespace Ui::Menu
