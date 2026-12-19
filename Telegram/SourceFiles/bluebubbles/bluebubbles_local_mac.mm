@@ -545,9 +545,9 @@ public:
 			lastMessages.insert(last.integer(0), last.integer(1));
 		}
 		// Unread incoming texts of the last weeks per chat; tapbacks,
-		// group events, junk, unsent texts and anything older than the
-		// chat's own read mark (synced from the other devices) don't
-		// count, as in Messages.
+		// group events, junk, unsent texts, chats Messages files under
+		// unknown senders and anything older than the chat's own read
+		// mark (synced from the other devices) don't count, as in Messages.
 		const auto spam = u"IFNULL("_q + messageColumn(u"is_spam"_q) + u", 0)"_q;
 		const auto system = u"IFNULL("_q
 			+ messageColumn(u"is_system_message"_q) + u", 0)"_q;
@@ -572,7 +572,8 @@ public:
 			+ u" AND "_q + spam + u" = 0 AND "_q + system + u" = 0 AND "_q
 			+ service + u" = 0 AND "_q + retracted + u" = 0 AND "_q
 			+ finished + u" <> 0 AND j.message_date > "_q + readMark
-			+ u" GROUP BY j.chat_id"_q).toUtf8(), _failed);
+			+ u" AND IFNULL("_q + chatAliasColumn(u"is_filtered"_q)
+			+ u", 0) = 0 GROUP BY j.chat_id"_q).toUtf8(), _failed);
 		const auto unreadSince = AppleNanoseconds(
 			QDateTime::currentMSecsSinceEpoch() - kUnreadWindow);
 		unreadQuery.bind(1, unreadSince);
