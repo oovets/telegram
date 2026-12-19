@@ -105,6 +105,8 @@ public:
 	[[nodiscard]] int unreadCount(const Chat &chat) const;
 	// How many chats have unread messages.
 	[[nodiscard]] rpl::producer<int> unreadChatsValue() const;
+	// Unread messages in all chats, for the app's unread badge.
+	[[nodiscard]] rpl::producer<int> unreadMessagesValue() const;
 	void markChatSeen(const QString &guid);
 	[[nodiscard]] const CachedHistory *cachedHistory(
 		const QString &guid) const;
@@ -238,6 +240,7 @@ private:
 	QString _prefetching;
 	std::deque<QString> _historyCacheOrder;
 	rpl::variable<int> _unreadChats = 0;
+	rpl::variable<int> _unreadMessages = 0;
 	rpl::lifetime _lifetime;
 
 };

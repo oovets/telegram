@@ -521,6 +521,10 @@ private:
 
 	rpl::event_stream<> _materializeLocalDraftsRequests;
 
+	// iMessage counts in the dock badge and the window title too.
+	int _blueBubblesUnread = 0;
+	rpl::event_stream<> _blueBubblesUnreadChanges;
+
 	rpl::lifetime _lifetime;
 
 	crl::time _lastNonIdleTime = 0;

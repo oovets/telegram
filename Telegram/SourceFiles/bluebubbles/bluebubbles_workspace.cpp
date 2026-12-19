@@ -208,12 +208,15 @@ Workspace::Workspace(Client &client)
 , _localChatsRefresh([this] { refreshChats(true); }) {
 	_chatListChanges.events() | rpl::on_next([=] {
 		auto count = 0;
+		auto messages = 0;
 		for (const auto &chat : _chatList.chats) {
-			if (unreadCount(chat) > 0) {
+			if (const auto unread = unreadCount(chat)) {
 				++count;
+				messages += unread;
 			}
 		}
 		_unreadChats = count;
+		_unreadMessages = messages;
 		prefetchHistories();
 	}, _lifetime);
 	if (!_client.readsLocally()) {
@@ -479,6 +482,10 @@ int Workspace::unreadCount(const Chat &chat) const {
 
 rpl::producer<int> Workspace::unreadChatsValue() const {
 	return _unreadChats.value();
+}
+
+rpl::producer<int> Workspace::unreadMessagesValue() const {
+	return _unreadMessages.value();
 }
 
 const CachedHistory *Workspace::cachedHistory(const QString &guid) const {

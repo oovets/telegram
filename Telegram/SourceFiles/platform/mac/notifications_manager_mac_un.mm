@@ -161,11 +161,9 @@ NSString *const kTelegramUserNotificationsUsed = @"TelegramUserNotificationsUsed
 } // namespace
 
 bool UseUNManager() {
-	if (!UNManagerOption().value()
-		&& ![[NSUserDefaults standardUserDefaults]
-			boolForKey:kTelegramUserNotificationsUsed]) {
-		return false;
-	}
+	// This build always uses UserNotifications: recent macOS no longer
+	// shows the deprecated NSUserNotification banners at all, and drops
+	// them without an error.
 	if (@available(macOS 10.14, *)) {
 		return [[NSBundle mainBundle] bundleIdentifier] != nil;
 	}

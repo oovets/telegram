@@ -1209,6 +1209,13 @@ BlueBubbles::Client &Application::blueBubbles() {
 				}
 				return saved;
 			});
+		workspace->unreadMessagesValue(
+		) | rpl::on_next([=, this](int count) {
+			if (_blueBubblesUnread != count) {
+				_blueBubblesUnread = count;
+				_blueBubblesUnreadChanges.fire({});
+			}
+		}, _lifetime);
 		workspace->incomingMessages()
 		| rpl::on_next([=, this](const BlueBubbles::IncomingMessage &incoming) {
 			if (Quitting()) {
@@ -1399,15 +1406,17 @@ bool Application::preventsQuit(QuitReason reason) {
 }
 
 int Application::unreadBadge() const {
-	return _domain->unreadBadge();
+	return _domain->unreadBadge() + _blueBubblesUnread;
 }
 
 bool Application::unreadBadgeMuted() const {
-	return _domain->unreadBadgeMuted();
+	return _domain->unreadBadgeMuted() && !_blueBubblesUnread;
 }
 
 rpl::producer<> Application::unreadBadgeChanges() const {
-	return _domain->unreadBadgeChanges();
+	return rpl::merge(
+		_domain->unreadBadgeChanges(),
+		_blueBubblesUnreadChanges.events());
 }
 
 bool Application::offerLegacyLangPackSwitch() const {
