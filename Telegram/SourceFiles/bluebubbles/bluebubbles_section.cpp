@@ -81,10 +81,17 @@ namespace BlueBubbles {
 namespace {
 
 constexpr auto kPollInterval = 10 * crl::time(1000);
-constexpr auto kThumbnailCacheBytes = 16 * 1024 * 1024;
+constexpr auto kThumbnailCacheBytes = 32 * 1024 * 1024;
 constexpr auto kThumbnailRequests = 3;
 constexpr auto kSaveChunkSize = 1024 * 1024;
 constexpr auto kMaximumPhotoSize = QSize(2048, 2048);
+
+// Every chat opens a new section, so the thumbnails it shows are kept
+// for all of them.
+[[nodiscard]] QCache<QString, QImage> &SharedThumbnails() {
+	static auto result = QCache<QString, QImage>(kThumbnailCacheBytes);
+	return result;
+}
 
 QString ErrorText(Error error) {
 	switch (error) {
@@ -1367,7 +1374,8 @@ private:
 	std::vector<PendingMessageRow> _displayedPendingMessages;
 	QHash<QString, MessageBubble*> _messageBubbles;
 	std::vector<AttachmentTile*> _attachmentTiles;
-	QCache<QString, QImage> _thumbnails { kThumbnailCacheBytes };
+	QCache<QString, QImage> &_thumbnails = SharedThumbnails();
+	crl::time _openedAt = 0;
 	QSet<QString> _thumbnailRequests;
 	QSet<QString> _thumbnailFailures;
 	QSet<QString> _openingAttachments;
@@ -2214,6 +2222,12 @@ void Section::loadHistory(qint64 before, bool manual) {
 		if (version != _selectionVersion) {
 			return;
 		}
+		if (const auto opened = base::take(_openedAt)) {
+			LOG(("BlueBubbles: a chat opened with %1 cached messages, "
+				"its history read in %2 ms."
+				).arg(_messages.size()
+				).arg(crl::now() - opened));
+		}
 		_historyRequest.reset();
 		const auto refreshAfter = base::take(_refreshAfterHistory);
 		_historyError = error;
@@ -2247,6 +2261,15 @@ void Section::loadHistory(qint64 before, bool manual) {
 				_workspace.confirmHistoryRefresh(_selected, verifyAttempt);
 			}
 			_workspace.resolveContacts(_messages);
+			if (!before && window()->isActiveWindow()) {
+				// The newest messages are on screen in a window in use.
+				_workspace.markChatSeen(_selected);
+			}
+			_workspace.storeHistory(_selected, {
+				.messages = _messages,
+				.latestLoadedDate = _latestLoadedDate,
+				.hasEarlier = _hasEarlier,
+			});
 			if (before) {
 				_hasEarlier = full
 					&& changes != HistoryChange::None
@@ -2296,6 +2319,15 @@ void Section::openChat(const QString &guid, const QString &title) {
 	_historyAnchor.reset();
 	_history->scrollToLatest();
 	_messages.clear();
+	_openedAt = crl::now();
+	if (const auto cached = _workspace.cachedHistory(guid)) {
+		// Show what was there last time; the read below adds what's new.
+		_messages = cached->messages;
+		_latestLoadedDate = cached->latestLoadedDate;
+		_hasEarlier = cached->hasEarlier;
+		_historyLoaded = true;
+		_workspace.reconcilePendingActions(_selected, _messages);
+	}
 	renderHistory();
 	updateDraft();
 	updateLayout();
@@ -2559,7 +2591,7 @@ MessageBubble *Section::createMessageBubble(
 	const auto author = contact.name.isEmpty() ? message.sender : contact.name;
 	const auto showSender = !message.outgoing
 		&& firstInGroup
-		&& (_group || author != _selectedTitle);
+		&& _group;
 	const auto target = pending
 		? ReplyTarget()
 		: MakeReplyTarget(message, author.isEmpty() ? _selectedTitle : author);

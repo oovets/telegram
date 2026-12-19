@@ -1858,6 +1858,16 @@ const InstantReplaces &InstantReplaces::Default() {
 			QChar(175) + QString("\\_(") + QChar(12484) + ")_/" + QChar(175));
 		result.add(":o ", QString(1, QChar(0xD83D)) + QChar(0xDE28));
 		result.add("xD ", QString(1, QChar(0xD83D)) + QChar(0xDE06));
+		// The short smileys without a nose, as other apps do.
+		const auto smiley = [&](const char *what, char16_t low) {
+			result.add(what, QString(1, QChar(0xD83D)) + QChar(low));
+		};
+		smiley(":)", 0xDE42); // slightly smiling face
+		smiley(":D", 0xDE03); // grinning face with big eyes
+		smiley(":(", 0xDE41); // slightly frowning face
+		smiley(";)", 0xDE09); // winking face
+		smiley(":P", 0xDE1B); // face with tongue
+		smiley(":p", 0xDE1B);
 		const auto &replacements = Emoji::internal::GetAllReplacements();
 		for (const auto &one : replacements) {
 			const auto with = Emoji::QStringFromUTF16(one.emoji);

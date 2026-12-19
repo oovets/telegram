@@ -50,6 +50,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/emoji_interactions.h"
 #include "chat_helpers/tabbed_selector.h"
 #include "core/application.h"
+#include "bluebubbles/bluebubbles_workspace.h"
 #include "core/click_handler_types.h"
 #include "core/core_screenshot_protection.h"
 #include "core/file_utilities.h"
@@ -1880,21 +1881,32 @@ SessionController::SessionController(
 	}, lifetime());
 
 	const auto processFiltersMenu = [this] {
-		if (SessionNavigation::session().data().chatsFilters().has()) {
+		const auto folders
+			= SessionNavigation::session().data().chatsFilters().has();
+		// iMessage lives in the folders side bar, so it shows even without
+		// Telegram folders. Its horizontal tabs are Telegram's alone.
+		const auto imessage = Core::App().blueBubbles().configured();
+		if (folders || imessage) {
 			const auto isHorizontal
 				= Core::App().settings().chatFiltersHorizontal()
 					|| !enoughSpaceForFilters();
-			content()->toggleFiltersMenu(isHorizontal);
+			content()->toggleFiltersMenu(folders && isHorizontal);
 			toggleFiltersMenu(!isHorizontal);
+			if (isHorizontal) {
+				_iMessageListShown = false;
+			}
 		} else {
 			content()->toggleFiltersMenu(false);
 			toggleFiltersMenu(false);
+			_iMessageListShown = false;
 		}
 	};
 	rpl::merge(
 		enoughSpaceForFiltersValue() | rpl::skip(1) | rpl::to_empty,
 		Core::App().settings().chatFiltersHorizontalChanges() | rpl::to_empty,
-		session->data().chatsFilters().changed()
+		session->data().chatsFilters().changed(),
+		BlueBubbles::GetWorkspace(
+			Core::App().blueBubbles()).connectionChanges()
 	) | rpl::on_next([=] {
 		if (!_filtersActivated) {
 			processFiltersMenu();
@@ -2870,6 +2882,24 @@ rpl::producer<QString> SessionController::activeIMessageChatValue() const {
 	return _activeIMessageChat.value();
 }
 
+void SessionController::showIMessageList(bool shown) {
+	_iMessageListShown = shown
+		&& isPrimary()
+		&& Core::App().blueBubbles().configured();
+}
+
+bool SessionController::iMessageListShownCurrent() const {
+	return _iMessageListShown.current();
+}
+
+rpl::producer<bool> SessionController::iMessageListShownValue() const {
+	return _iMessageListShown.value();
+}
+
+bool SessionController::filtersMenuShown() const {
+	return (_filters != nullptr);
+}
+
 void SessionController::enableGifPauseReason(GifPauseReason reason) {
 	if (!(_gifPauseReasons & reason)) {
 		auto notify = (static_cast<int>(_gifPauseReasons) < static_cast<int>(reason));
@@ -3655,6 +3685,7 @@ void SessionController::setActiveChatsFilter(
 	if (!isPrimary()) {
 		return;
 	}
+	_iMessageListShown = false;
 	applyActiveChatsFilter(id);
 	closeNews();
 	if (adaptive().isOneColumn()) {

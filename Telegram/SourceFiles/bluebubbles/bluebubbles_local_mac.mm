@@ -70,6 +70,8 @@ constexpr auto kSendConfirmTimeout = crl::time(15'000);
 constexpr auto kSendFailureCheck = crl::time(3'000);
 constexpr auto kSendPollInterval = std::chrono::milliseconds(250);
 constexpr auto kAttachmentConfirmTimeout = crl::time(30'000);
+// Older unread messages are left over, not news.
+constexpr auto kUnreadWindow = qint64(30) * 24 * 60 * 60 * 1000;
 constexpr auto kStagingLifetime = 24 * 60 * 60;
 // The CLI may wait for Messages to open and for the user to grant access.
 constexpr auto kMacActionTimeout = 90'000;
@@ -513,6 +515,7 @@ public:
 		}
 		select.push_back(u"h.id"_q);
 		_messageSelect = u"SELECT "_q + select.join(u", "_q);
+		_messageColumns = columns;
 		_chatColumns = tableColumns("chat");
 		_attachmentColumns = tableColumns("attachment");
 		return true;
@@ -541,6 +544,43 @@ public:
 		while (last.next()) {
 			lastMessages.insert(last.integer(0), last.integer(1));
 		}
+		// Unread incoming texts of the last weeks per chat; tapbacks,
+		// group events, junk, unsent texts and anything older than the
+		// chat's own read mark (synced from the other devices) don't
+		// count, as in Messages.
+		const auto spam = u"IFNULL("_q + messageColumn(u"is_spam"_q) + u", 0)"_q;
+		const auto system = u"IFNULL("_q
+			+ messageColumn(u"is_system_message"_q) + u", 0)"_q;
+		const auto service = u"IFNULL("_q
+			+ messageColumn(u"is_service_message"_q) + u", 0)"_q;
+		const auto retracted = u"IFNULL("_q
+			+ messageColumn(u"date_retracted"_q) + u", 0)"_q;
+		const auto finished = u"IFNULL("_q
+			+ messageColumn(u"is_finished"_q) + u", 1)"_q;
+		const auto readMark = u"IFNULL("_q
+			+ chatAliasColumn(u"last_read_message_timestamp"_q) + u", 0)"_q;
+		const auto unreadBase = QString(" FROM chat_message_join j"
+			" JOIN message m ON m.ROWID = j.message_id"
+			" JOIN chat c ON c.ROWID = j.chat_id"
+			" WHERE m.is_from_me = 0 AND m.is_read = 0"
+			" AND IFNULL(m.item_type, 0) = 0"
+			" AND IFNULL(m.associated_message_type, 0) = 0"
+			" AND j.message_date > ?");
+		auto unread = QHash<qint64, int>();
+		auto unreadQuery = Statement(_handle, (u"SELECT j.chat_id, COUNT(*)"_q
+			+ unreadBase
+			+ u" AND "_q + spam + u" = 0 AND "_q + system + u" = 0 AND "_q
+			+ service + u" = 0 AND "_q + retracted + u" = 0 AND "_q
+			+ finished + u" <> 0 AND j.message_date > "_q + readMark
+			+ u" GROUP BY j.chat_id"_q).toUtf8(), _failed);
+		const auto unreadSince = AppleNanoseconds(
+			QDateTime::currentMSecsSinceEpoch() - kUnreadWindow);
+		unreadQuery.bind(1, unreadSince);
+		while (unreadQuery.next()) {
+			unread.insert(unreadQuery.integer(0), int(unreadQuery.integer(1)));
+		}
+		reportUnread(unreadBase, unreadSince, unread, {
+			spam, system, service, retracted, finished, readMark });
 		auto message = messageStatement(u"WHERE m.ROWID = ?"_q);
 		auto list = QJsonArray();
 		while (chats.next()) {
@@ -551,6 +591,7 @@ public:
 				{ u"chatIdentifier"_q, chats.text(3) },
 				{ u"style"_q, chats.integer(4) },
 				{ u"participants"_q, participantsJson(rowId) },
+				{ u"unreadCount"_q, unread.value(rowId) },
 			};
 			const auto photo = PlistObject(chats.blob(5)).value_or(QJsonObject())
 				.value(u"groupPhotoGuid"_q).toString();
@@ -882,6 +923,56 @@ public:
 	}
 
 private:
+	// Says, once per change, why the unread messages of each chat count
+	// or not: chat row ids and numbers only, never names or texts.
+	void reportUnread(
+			const QString &base,
+			qint64 since,
+			const QHash<qint64, int> &counted,
+			const std::array<QString, 6> &checks) {
+		const auto &[spam, system, service, retracted, finished, readMark]
+			= checks;
+		auto ignored = false;
+		auto query = Statement(_handle, (u"SELECT j.chat_id, COUNT(*), "_q
+			+ u"SUM("_q + spam + u" <> 0), SUM("_q + system + u" <> 0), "_q
+			+ u"SUM("_q + service + u" <> 0), SUM("_q + retracted + u" <> 0), "_q
+			+ u"SUM("_q + finished + u" = 0), "_q
+			+ u"SUM(j.message_date <= "_q + readMark + u"), "_q
+			+ u"c.style, IFNULL("_q + chatAliasColumn(u"is_filtered"_q)
+			+ u", -1), IFNULL("_q + chatAliasColumn(u"is_archived"_q)
+			+ u", -1), ("_q + readMark + u" > 0)"_q
+			+ base + u" GROUP BY j.chat_id"_q).toUtf8(), ignored);
+		query.bind(1, since);
+		auto lines = QStringList();
+		while (query.next()) {
+			const auto chat = query.integer(0);
+			lines.push_back(u"chat %1: %2 unread, %3 counted (spam %4, "
+				"system %5, service %6, unsent %7, unfinished %8, "
+				"before the read mark %9; style %10, filtered %11, "
+				"archived %12, read mark %13)"_q
+				.arg(chat)
+				.arg(query.integer(1))
+				.arg(counted.value(chat))
+				.arg(query.integer(2))
+				.arg(query.integer(3))
+				.arg(query.integer(4))
+				.arg(query.integer(5))
+				.arg(query.integer(6))
+				.arg(query.integer(7))
+				.arg(query.integer(8))
+				.arg(query.integer(9))
+				.arg(query.integer(10))
+				.arg(query.integer(11) ? u"set"_q : u"none"_q));
+		}
+		auto report = lines.join(u"; "_q);
+		if (report != _lastUnreadReport) {
+			_lastUnreadReport = report;
+			LOG(("BlueBubbles: unread check, %1 chats with unread messages%2"
+				).arg(lines.size()
+				).arg(lines.isEmpty() ? QString() : (u": "_q + report)));
+		}
+	}
+
 	[[nodiscard]] QSet<QString> tableColumns(const char *table) {
 		auto result = QSet<QString>();
 		auto ignored = false;
@@ -897,6 +988,14 @@ private:
 
 	[[nodiscard]] QString chatColumn(const QString &name) const {
 		return _chatColumns.contains(name) ? name : u"NULL"_q;
+	}
+
+	[[nodiscard]] QString chatAliasColumn(const QString &name) const {
+		return _chatColumns.contains(name) ? (u"c."_q + name) : u"NULL"_q;
+	}
+
+	[[nodiscard]] QString messageColumn(const QString &name) const {
+		return _messageColumns.contains(name) ? (u"m."_q + name) : u"NULL"_q;
 	}
 
 	[[nodiscard]] QString attachmentColumn(const QString &name) const {
@@ -1056,7 +1155,9 @@ private:
 	const QString _path;
 	sqlite3 *_handle = nullptr;
 	QString _messageSelect;
+	QSet<QString> _messageColumns;
 	QSet<QString> _chatColumns;
+	QString _lastUnreadReport;
 	QSet<QString> _attachmentColumns;
 	std::optional<Statement> _participants;
 	std::optional<Statement> _attachments;
@@ -1501,6 +1602,12 @@ struct LocalStore::Private {
 };
 
 QString LocalStore::DatabasePath() {
+	// A sample database instead of the real one, for screenshots and demos:
+	// see mac-build/demo.
+	const auto sample = qEnvironmentVariable("TDESKTOP_IMESSAGE_DB");
+	if (!sample.isEmpty() && QFileInfo::exists(sample)) {
+		return sample;
+	}
 	return QDir::homePath() + u"/Library/Messages/chat.db"_q;
 }
 

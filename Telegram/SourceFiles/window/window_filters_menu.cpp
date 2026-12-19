@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_filters_menu.h"
 
 #include "api/api_chat_filters.h"
+#include "bluebubbles/bluebubbles_workspace.h"
 #include "apiwrap.h"
 #include "base/event_filter.h"
 #include "base/options.h"
@@ -45,6 +46,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_main_menu.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
+
+#include "styles/style_bluebubbles_section.h"
 
 #include <QtGui/QtEvents>
 
@@ -354,7 +357,8 @@ bool FiltersMenu::listFocused() const {
 
 void FiltersMenu::refresh() {
 	const auto filters = &_session->session().data().chatsFilters();
-	if (!filters->has() || _ignoreRefresh) {
+	if ((!filters->has() && !Core::App().blueBubbles().configured())
+		|| _ignoreRefresh) {
 		return;
 	}
 	const auto oldTop = _scroll.scrollTop();
@@ -452,11 +456,13 @@ void FiltersMenu::refresh() {
 		refocus->setFocus();
 		scrollToButton(refocus);
 	}
+	syncIMessageActive();
 }
 
 void FiltersMenu::setupList() {
 	_list = _container->add(object_ptr<TabListLayout>(_container));
 	_list->setAccessibleName(tr::lng_filters_title(tr::now));
+	setupIMessage();
 	_setup = prepareButton(
 		_container,
 		-1,
@@ -484,6 +490,72 @@ void FiltersMenu::setupList() {
 		updateFavorite();
 	}, _outer.lifetime());
 	updateFavorite();
+}
+
+void FiltersMenu::setupIMessage() {
+	auto &workspace = BlueBubbles::GetWorkspace(Core::App().blueBubbles());
+	_imessage = base::unique_qptr<Ui::SlideWrap<Ui::SideBarButton>>(
+		_container->add(object_ptr<Ui::SlideWrap<Ui::SideBarButton>>(
+			_container,
+			object_ptr<Ui::SideBarButton>(
+				_container,
+				TextWithEntities{ u"iMessage"_q },
+				buttonStyle()))));
+	const auto wrap = _imessage.get();
+	const auto raw = wrap->entity();
+	raw->setIconOverride(
+		&st::blueBubblesFiltersIcon,
+		&st::blueBubblesFiltersIconActive);
+	Core::App().settings().chatFiltersTabsModeValue(
+	) | rpl::on_next([=] {
+		const auto mode = tabsMode();
+		raw->setShowIcon(mode != Ui::ChatsFiltersTabsMode::TextOnly);
+		raw->setShowText(mode != Ui::ChatsFiltersTabsMode::IconsOnly);
+	}, raw->lifetime());
+	raw->setClickedCallback([=] {
+		if (!_reordering) {
+			_session->showIMessageList(true);
+		}
+	});
+	workspace.unreadChatsValue(
+	) | rpl::on_next([=](int count) {
+		raw->setBadge(
+			!count
+				? QString()
+				: (count > 99)
+				? u"99+"_q
+				: QString::number(count),
+			false);
+	}, raw->lifetime());
+	rpl::single(
+		rpl::empty
+	) | rpl::then(
+		workspace.connectionChanges()
+	) | rpl::on_next([=] {
+		wrap->toggle(
+			Core::App().blueBubbles().configured(),
+			anim::type::instant);
+	}, raw->lifetime());
+	// "All chats" is called Telegram while iMessage is set up.
+	workspace.connectionChanges(
+	) | rpl::on_next([=] {
+		crl::on_main(&_outer, [=] { refresh(); });
+	}, raw->lifetime());
+	_session->iMessageListShownValue(
+	) | rpl::on_next([=] {
+		syncIMessageActive();
+	}, raw->lifetime());
+}
+
+void FiltersMenu::syncIMessageActive() {
+	const auto shown = _session->iMessageListShownCurrent();
+	if (_imessage) {
+		_imessage->entity()->setActive(shown);
+	}
+	const auto i = _filters.find(_activeFilterId);
+	if (i != end(_filters)) {
+		i->second->setActive(!shown);
+	}
 }
 
 void FiltersMenu::updateFavorite() {
@@ -582,9 +654,13 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 	// role change.
 	const auto listItem = (id >= 0);
 	const auto mode = tabsMode();
+	// Beside iMessage, Telegram's "All chats" holds Telegram's chats only.
+	const auto telegram = !id && Core::App().blueBubbles().configured();
 	auto prepared = object_ptr<Ui::SideBarButton>(
 		container,
-		!id
+		telegram
+			? TextWithEntities{ u"Telegram"_q }
+			: !id
 			? tr::marked(tr::lng_filters_all(tr::now))
 			: titleIcon
 			? Ui::FilterTitleWithoutIcon(title.text, *titleIcon)
@@ -606,11 +682,19 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 	const auto raw = button.get();
 	const auto nameText = id
 		? title.text.text
+		: telegram
+		? u"Telegram"_q
 		: tr::lng_filters_all(tr::now);
 	const auto &icons = Ui::LookupFilterIcon(id
 		? icon
 		: Ui::FilterIcon::All);
-	raw->setIconOverride(icons.normal, icons.active);
+	if (telegram) {
+		raw->setIconOverride(
+			&st::blueBubblesFiltersTelegramIcon,
+			&st::blueBubblesFiltersTelegramIconActive);
+	} else {
+		raw->setIconOverride(icons.normal, icons.active);
+	}
 	if (titleIcon && titleIcon->document) {
 		raw->setIconPainter(
 			Ui::MakeFilterEmojiIcon(

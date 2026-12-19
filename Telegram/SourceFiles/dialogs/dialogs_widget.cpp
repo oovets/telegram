@@ -708,35 +708,63 @@ void Widget::setupBlueBubblesSidebar() {
 	if (_layout != Layout::Main || !controller()->windowId().primary()) {
 		return;
 	}
+	const auto open = [=](QString guid, QString title) {
+		storiesToggleExplicitExpand(false);
+		auto chat = BlueBubbles::MakeSection(
+			std::move(guid),
+			std::move(title));
+		if (QGuiApplication::keyboardModifiers() & Qt::ShiftModifier) {
+			const auto main = controller()->widget()->sessionContent();
+			main->showSplitChat(std::move(chat));
+			return;
+		}
+		controller()->showSection(
+			std::move(chat),
+			{ Window::SectionShow::Way::ClearStack, anim::type::instant });
+	};
 	_blueBubblesSidebar = _innerList->insert(0,
 		object_ptr<BlueBubbles::Sidebar>(
 			_innerList,
-			[=](QString guid, QString title) {
-				storiesToggleExplicitExpand(false);
-				auto chat = BlueBubbles::MakeSection(
-					std::move(guid),
-					std::move(title));
-				if (QGuiApplication::keyboardModifiers() & Qt::ShiftModifier) {
-					const auto main = controller()->widget()->sessionContent();
-					main->showSplitChat(std::move(chat));
-					return;
-				}
-				controller()->showSection(
-					std::move(chat),
-					{ Window::SectionShow::Way::ClearStack, anim::type::instant });
-			},
+			open,
 			[=](int from, int till) {
 				const auto top = _blueBubblesSidebar->y();
 				_scroll->scrollToY(from + top, till + top);
 			}),
 		style::al_justify);
 	_blueBubblesSidebar->hide();
+
+	_blueBubblesListScroll.create(this);
+	_blueBubblesListScroll->hide();
+	_blueBubblesList = _blueBubblesListScroll->setOwnedWidget(
+		object_ptr<BlueBubbles::Sidebar>(
+			_blueBubblesListScroll.data(),
+			open,
+			[=](int from, int till) {
+				_blueBubblesListScroll->scrollToY(from, till);
+			})).data();
+	_blueBubblesList->setListMode(true);
+	_blueBubblesList->setSectionShown(true);
+	_blueBubblesListScroll->sizeValue() | rpl::on_next([=](QSize size) {
+		// The list covers the whole area even when it is short, so the
+		// Telegram chats behind it never show through.
+		_blueBubblesList->setMinimumHeight(size.height());
+		_blueBubblesList->resizeToWidth(size.width());
+	}, _blueBubblesList->lifetime());
+	_scroll->geometryValue() | rpl::on_next([=](QRect geometry) {
+		_blueBubblesListScroll->setGeometry(geometry);
+	}, _blueBubblesList->lifetime());
+
 	const auto workspace = &BlueBubbles::GetWorkspace(Core::App().blueBubbles());
 	const auto syncChats = [=] {
 		const auto &list = workspace->chatList();
-		_blueBubblesSidebar->setChats(
-			list.chats,
-			!list.loading && list.error == BlueBubbles::Error::None);
+		auto chats = list.chats;
+		for (auto &chat : chats) {
+			chat.unreadCount = workspace->unreadCount(chat);
+		}
+		const auto showEmpty = !list.loading
+			&& list.error == BlueBubbles::Error::None;
+		_blueBubblesSidebar->setChats(chats, showEmpty);
+		_blueBubblesList->setChats(chats, showEmpty);
 		updateBlueBubblesSidebarVisibility();
 	};
 	auto &lifetime = _blueBubblesSidebar->lifetime();
@@ -745,14 +773,26 @@ void Widget::setupBlueBubblesSidebar() {
 		workspace->connectionChanges()
 	) | rpl::on_next(syncChats, lifetime);
 	controller()->activeIMessageChatValue() | rpl::on_next([=](QString guid) {
-		_blueBubblesSidebar->setActiveChat(std::move(guid));
+		_blueBubblesSidebar->setActiveChat(guid);
+		_blueBubblesList->setActiveChat(std::move(guid));
+	}, lifetime);
+	rpl::merge(
+		controller()->iMessageListShownValue() | rpl::to_empty,
+		controller()->filtersMenuChanged()
+	) | rpl::on_next([=] {
+		updateBlueBubblesSidebarVisibility();
+		if (_blueBubblesListScroll->isVisible()) {
+			workspace->refreshChats();
+		}
 	}, lifetime);
 	Core::App().passcodeLockValue() | rpl::on_next([=] {
 		updateBlueBubblesSidebarVisibility();
 	}, lifetime);
 	_blueBubblesRefreshTimer.setCallback([=] {
-		if (_blueBubblesSidebar && _blueBubblesSidebar->isVisible()
-			&& !window()->isMinimized() && !Core::App().passcodeLocked()) {
+		const auto shown = (_blueBubblesSidebar
+				&& _blueBubblesSidebar->isVisible())
+			|| (_blueBubblesListScroll && _blueBubblesListScroll->isVisible());
+		if (shown && !window()->isMinimized() && !Core::App().passcodeLocked()) {
 			workspace->refreshChats();
 		}
 	});
@@ -760,12 +800,42 @@ void Widget::setupBlueBubblesSidebar() {
 	syncChats();
 }
 
+void Widget::updateBlueBubblesListVisibility() {
+	if (!_blueBubblesListScroll) {
+		return;
+	}
+	auto &workspace = BlueBubbles::GetWorkspace(Core::App().blueBubbles());
+	// Telegram's own search, archive and forums take the column back.
+	const auto show = controller()->iMessageListShownCurrent()
+		&& controller()->filtersMenuShown()
+		&& workspace.client().configured()
+		&& !Core::App().passcodeLocked()
+		&& !_openedFolder
+		&& !_openedForum
+		&& !_openedCommunity
+		&& !_childList
+		&& !_childListShown.current()
+		&& _searchState.query.isEmpty()
+		&& !_searchState.inChat
+		&& !searchActive()
+		&& !_searchSuggestionsLocked;
+	if (show) {
+		_blueBubblesListScroll->setGeometry(_scroll->geometry());
+		_blueBubblesListScroll->raise();
+	}
+	_blueBubblesListScroll->setVisible(show);
+}
+
 void Widget::updateBlueBubblesSidebarVisibility() {
 	if (!_blueBubblesSidebar) {
 		return;
 	}
+	updateBlueBubblesListVisibility();
 	auto &workspace = BlueBubbles::GetWorkspace(Core::App().blueBubbles());
+	// With the folders side bar iMessage has its own entry there, so the
+	// heading row above Telegram's chats only stands in when it is hidden.
 	const auto show = workspace.client().configured()
+		&& !controller()->filtersMenuShown()
 		&& !Core::App().passcodeLocked()
 		&& !_openedFolder
 		&& !_openedForum

@@ -64,6 +64,14 @@ struct PendingActionView {
 	Error error = Error::None;
 };
 
+// The newest messages of a chat as last shown, so opening it again can
+// show them at once while the history is read again.
+struct CachedHistory {
+	std::vector<Message> messages;
+	qint64 latestLoadedDate = 0;
+	bool hasEarlier = false;
+};
+
 struct ContactCard {
 	QString name;
 	QImage avatar;
@@ -92,6 +100,15 @@ public:
 	[[nodiscard]] const ChatList &chatList() const;
 	[[nodiscard]] rpl::producer<> chatListChanges() const;
 	void refreshChats(bool manual = false);
+	// The chat's unread incoming messages as far as this app knows: none
+	// once the chat was read here or answered after them.
+	[[nodiscard]] int unreadCount(const Chat &chat) const;
+	// How many chats have unread messages.
+	[[nodiscard]] rpl::producer<int> unreadChatsValue() const;
+	void markChatSeen(const QString &guid);
+	[[nodiscard]] const CachedHistory *cachedHistory(
+		const QString &guid) const;
+	void storeHistory(const QString &guid, CachedHistory history);
 	[[nodiscard]] rpl::producer<IncomingMessage> incomingMessages() const;
 	[[nodiscard]] ContactCard contact(const QString &address) const;
 	[[nodiscard]] rpl::producer<> contactsChanges() const;
@@ -212,6 +229,10 @@ private:
 	bool _contactsLoading = false;
 	bool _serverContactsLoading = false;
 	bool _groupAvatarLoading = false;
+	QHash<QString, qint64> _seenDates;
+	QHash<QString, CachedHistory> _historyCache;
+	std::deque<QString> _historyCacheOrder;
+	rpl::variable<int> _unreadChats = 0;
 	rpl::lifetime _lifetime;
 
 };

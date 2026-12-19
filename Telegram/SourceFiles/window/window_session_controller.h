@@ -511,6 +511,12 @@ public:
 	void setActiveIMessageChat(QString guid);
 	[[nodiscard]] QString activeIMessageChatCurrent() const;
 	[[nodiscard]] rpl::producer<QString> activeIMessageChatValue() const;
+	// Whether the chats column lists iMessage chats instead of Telegram's.
+	// Picking a Telegram folder shows Telegram's again.
+	void showIMessageList(bool shown);
+	[[nodiscard]] bool iMessageListShownCurrent() const;
+	[[nodiscard]] rpl::producer<bool> iMessageListShownValue() const;
+	[[nodiscard]] bool filtersMenuShown() const;
 
 	void setDialogsEntryState(Dialogs::EntryState state);
 	[[nodiscard]] Dialogs::EntryState dialogsEntryStateCurrent() const;
@@ -886,6 +892,7 @@ private:
 	rpl::variable<Dialogs::Key> _searchInChat;
 	rpl::variable<Dialogs::RowDescriptor> _activeChatEntry;
 	rpl::variable<QString> _activeIMessageChat;
+	rpl::variable<bool> _iMessageListShown = false;
 	rpl::lifetime _activeHistoryLifetime;
 	rpl::variable<bool> _mainSectionShown = false;
 	rpl::variable<bool> _chatsForceDisplayWide = false;

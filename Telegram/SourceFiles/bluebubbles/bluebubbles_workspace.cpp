@@ -28,6 +28,9 @@ constexpr auto kIncomingGuidLimit = size_t(512);
 constexpr auto kContactLifetime = 15 * 60 * crl::time(1000);
 constexpr auto kContactRetryInterval = 5 * 60 * crl::time(1000);
 constexpr auto kContactBatchSize = 32;
+// Chats whose newest messages stay in memory, and how many of each.
+constexpr auto kHistoryCacheChats = 20;
+constexpr auto kHistoryCacheMessages = 80;
 // Phone numbers that share this many final digits are one number written
 // two ways, such as +46 070... and +46 70...
 constexpr auto kSubscriberDigits = 9;
@@ -202,6 +205,15 @@ Workspace::Workspace(Client &client)
 , _client(client)
 , _incomingPoll([this] { pollIncomingMessages(); })
 , _localChatsRefresh([this] { refreshChats(true); }) {
+	_chatListChanges.events() | rpl::on_next([=] {
+		auto count = 0;
+		for (const auto &chat : _chatList.chats) {
+			if (unreadCount(chat) > 0) {
+				++count;
+			}
+		}
+		_unreadChats = count;
+	}, _lifetime);
 	if (!_client.readsLocally()) {
 		return;
 	}
@@ -323,6 +335,8 @@ void Workspace::forgetConnection() {
 
 void Workspace::resetChatList() {
 	_chatList = {};
+	_historyCache.clear();
+	_historyCacheOrder.clear();
 	_rawChats.clear();
 	_contacts.clear();
 	_pendingContacts.clear();
@@ -449,6 +463,60 @@ const ChatList &Workspace::chatList() const {
 
 rpl::producer<> Workspace::chatListChanges() const {
 	return _chatListChanges.events();
+}
+
+int Workspace::unreadCount(const Chat &chat) const {
+	if (chat.unreadCount <= 0 || chat.lastMessageOutgoing) {
+		return 0;
+	}
+	const auto seen = _seenDates.value(chat.guid);
+	return (seen && seen >= chat.lastMessageDate) ? 0 : chat.unreadCount;
+}
+
+rpl::producer<int> Workspace::unreadChatsValue() const {
+	return _unreadChats.value();
+}
+
+const CachedHistory *Workspace::cachedHistory(const QString &guid) const {
+	const auto i = _historyCache.constFind(guid);
+	return (i == _historyCache.cend()) ? nullptr : &*i;
+}
+
+void Workspace::storeHistory(const QString &guid, CachedHistory history) {
+	if (guid.isEmpty()) {
+		return;
+	}
+	auto &messages = history.messages;
+	if (messages.size() > size_t(kHistoryCacheMessages)) {
+		messages.erase(
+			messages.begin(),
+			messages.end() - kHistoryCacheMessages);
+		history.hasEarlier = true;
+	}
+	std::erase(_historyCacheOrder, guid);
+	_historyCacheOrder.push_back(guid);
+	_historyCache[guid] = std::move(history);
+	while (_historyCacheOrder.size() > size_t(kHistoryCacheChats)) {
+		_historyCache.remove(_historyCacheOrder.front());
+		_historyCacheOrder.pop_front();
+	}
+}
+
+void Workspace::markChatSeen(const QString &guid) {
+	if (guid.isEmpty()) {
+		return;
+	}
+	const auto chat = std::ranges::find(_chatList.chats, guid, &Chat::guid);
+	const auto now = QDateTime::currentMSecsSinceEpoch();
+	if (chat == _chatList.chats.end()) {
+		_seenDates[guid] = now;
+		return;
+	}
+	const auto was = unreadCount(*chat);
+	_seenDates[guid] = std::max(now, chat->lastMessageDate);
+	if (was > 0) {
+		_chatListChanges.fire({});
+	}
 }
 
 void Workspace::refreshChats(bool manual) {

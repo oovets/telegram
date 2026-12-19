@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h" // ApiWrap::acceptTerms.
 #include "chat_helpers/emoji_sets_manager.h"
 #include "core/application.h"
+#include "bluebubbles/bluebubbles_client.h"
 #include "core/click_handler_types.h"
 #include "data/components/promo_suggestions.h"
 #include "data/data_thread.h"
@@ -257,7 +258,8 @@ void Controller::setupSideBar() {
 		sideBarChanged();
 	}, _sessionController->lifetime());
 
-	if (_sessionController->session().settings().dialogsFiltersEnabled()
+	if ((_sessionController->session().settings().dialogsFiltersEnabled()
+			|| Core::App().blueBubbles().configured())
 		&& _sessionController->enoughSpaceForFilters()
 		&& !Core::App().settings().chatFiltersHorizontal()) {
 		_sessionController->toggleFiltersMenu(true);

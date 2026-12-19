@@ -25,6 +25,9 @@ public:
 	void setChats(const std::vector<Chat> &chats, bool showEmpty);
 	void setActiveChat(QString guid);
 	void setSectionShown(bool shown);
+	// In list mode the chats fill the column on their own, without the
+	// heading row that folds them away.
+	void setListMode(bool list);
 
 	[[nodiscard]] QAccessible::Role accessibilityRole() override;
 	[[nodiscard]] QString accessibilityName() override;
@@ -65,6 +68,8 @@ private:
 	void paintHeading(QPainter &p) const;
 	void paintRow(QPainter &p, int index) const;
 	void paintAvatar(QPainter &p, const Chat &chat, QRect rect) const;
+	[[nodiscard]] int headerHeight() const;
+	[[nodiscard]] bool expanded() const;
 	void setHovered(int index);
 	void setCurrent(int index);
 	void activate(int index);
@@ -86,6 +91,7 @@ private:
 	bool _pressedHeading = false;
 	bool _sectionShown = false;
 	bool _expanded = true;
+	bool _listMode = false;
 	bool _showEmpty = false;
 
 };

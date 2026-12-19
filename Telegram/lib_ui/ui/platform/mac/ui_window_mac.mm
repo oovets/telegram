@@ -423,6 +423,12 @@ void WindowHelper::Private::initCustomTitle() {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
 	_owner->window()->setWindowFlag(Qt::NoTitleBarBackgroundHint);
 #endif
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+	// Since Qt 6.9 the hint above only clears the title bar background;
+	// without this one Qt drops the full size content view again and the
+	// custom title ends up as a second bar below the native one.
+	_owner->window()->setWindowFlag(Qt::ExpandedClientAreaHint);
+#endif
 	[_nativeWindow setTitlebarAppearsTransparent:YES];
 	[_nativeWindow setTitleVisibility:NSWindowTitleHidden];
 	if (_observer) {
@@ -474,6 +480,9 @@ void WindowHelper::Private::initCustomTitle() {
 			_nativeView = freshView;
 			_nativeWindow = freshWindow;
 			_owner->window()->setWindowFlag(Qt::NoTitleBarBackgroundHint);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+			_owner->window()->setWindowFlag(Qt::ExpandedClientAreaHint);
+#endif
 			[freshWindow setTitlebarAppearsTransparent:YES];
 			[freshWindow setTitleVisibility:NSWindowTitleHidden];
 			[freshWindow setStyleMask:[freshWindow styleMask]

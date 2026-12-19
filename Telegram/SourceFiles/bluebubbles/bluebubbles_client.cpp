@@ -806,6 +806,9 @@ void Client::requestChatPage(const std::shared_ptr<ChatQuery> &query) {
 						last.value(u"dateDelivered"_q).toInteger()),
 					.lastMessageText = std::move(preview.text),
 					.lastMessageOutgoing = preview.outgoing,
+					.unreadCount = std::max(
+						chat.value(u"unreadCount"_q).toInt(),
+						0),
 					.isGroup = group,
 					.hasExplicitTitle = named,
 					.participants = ChatParticipants(chat),

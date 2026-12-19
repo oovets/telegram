@@ -126,18 +126,19 @@ int Sidebar::resizeGetHeight(int newWidth) {
 		return 0;
 	}
 	const auto rows = _chats.empty() ? int(_showEmpty) : int(_chats.size());
-	return st::dialogsImportantBarHeight
-		+ (_expanded ? st::defaultDialogRow.height * rows : 0);
+	return headerHeight()
+		+ (expanded() ? st::defaultDialogRow.height * rows : 0);
 }
 
 void Sidebar::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	const auto clip = e->rect();
 	p.fillRect(clip, st::dialogsBg);
-	if (clip.top() < st::dialogsImportantBarHeight) {
+	const auto header = headerHeight();
+	if (header && clip.top() < header) {
 		paintHeading(p);
 	}
-	if (!_expanded || clip.bottom() < st::dialogsImportantBarHeight) {
+	if (!expanded() || clip.bottom() < header) {
 		return;
 	} else if (_chats.empty()) {
 		if (_showEmpty) {
@@ -149,7 +150,7 @@ void Sidebar::paintEvent(QPaintEvent *e) {
 			Ui::DrawTextLeft(
 				p,
 				st.padding.left(),
-				st::dialogsImportantBarHeight + st.nameTop,
+				header + st.nameTop,
 				width(),
 				st::dialogsTextFont->elided(
 					tr::lng_bluebubbles_empty_chats(tr::now),
@@ -157,7 +158,6 @@ void Sidebar::paintEvent(QPaintEvent *e) {
 		}
 		return;
 	}
-	const auto header = st::dialogsImportantBarHeight;
 	const auto rowHeight = st::defaultDialogRow.height;
 	const auto first = std::max(0, (clip.top() - header) / rowHeight);
 	const auto last = std::min(int(_chats.size()) - 1,
@@ -254,6 +254,40 @@ void Sidebar::paintRow(QPainter &p, int index) const {
 	if (!preview.isEmpty() && chat.lastMessageOutgoing) {
 		preview = tr::lng_from_you(tr::now) + u": "_q + preview;
 	}
+	auto previewWidth = textWidth;
+	if (chat.unreadCount > 0) {
+		const auto text = (chat.unreadCount > 99)
+			? u"99+"_q
+			: QString::number(chat.unreadCount);
+		const auto &font = st::dialogsUnreadFont;
+		const auto height = st::dialogsUnreadHeight;
+		const auto badgeWidth = std::max(
+			height,
+			font->width(text) + 2 * st::dialogsUnreadPadding);
+		const auto badge = QRect(
+			width() - st.padding.right() - badgeWidth,
+			geometry.y() + st.textTop
+				+ (st::dialogsTextFont->height - height) / 2,
+			badgeWidth,
+			height);
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(active ? st::dialogsUnreadBgActive
+			: over ? st::dialogsUnreadBgOver : st::dialogsUnreadBg);
+		p.drawRoundedRect(
+			style::rtlrect(badge, width()),
+			height / 2.,
+			height / 2.);
+		p.setFont(font);
+		p.setPen(active ? st::dialogsUnreadFgActive : st::dialogsUnreadFg);
+		p.drawText(
+			style::rtlrect(badge, width()),
+			Qt::AlignCenter,
+			text);
+		previewWidth = std::max(
+			0,
+			textWidth - badgeWidth - st::dialogsDateSkip);
+	}
 	p.setFont(st::dialogsTextFont);
 	p.setPen(active ? st::dialogsTextFgActive
 		: over ? st::dialogsTextFgOver : st::dialogsTextFg);
@@ -262,7 +296,7 @@ void Sidebar::paintRow(QPainter &p, int index) const {
 		st.textLeft,
 		geometry.y() + st.textTop,
 		width(),
-		st::dialogsTextFont->elided(preview, textWidth));
+		st::dialogsTextFont->elided(preview, previewWidth));
 }
 
 void Sidebar::paintAvatar(QPainter &p, const Chat &chat, QRect rect) const {
@@ -340,7 +374,7 @@ void Sidebar::keyPressEvent(QKeyEvent *e) {
 	if (!e->modifiers() && (e->key() == Qt::Key_Up || e->key() == Qt::Key_Down)) {
 		const auto delta = (e->key() == Qt::Key_Up) ? -1 : 1;
 		const auto last = std::max(0, accessibilityChildCount() - 1);
-		setCurrent(std::clamp(_current + delta, 0, last));
+		setCurrent(std::clamp(_current + delta, _listMode ? 1 : 0, last));
 		e->accept();
 	} else if (!e->modifiers() && (e->key() == Qt::Key_Return
 		|| e->key() == Qt::Key_Enter || e->key() == Qt::Key_Space)) {
@@ -395,14 +429,16 @@ void Sidebar::setCurrent(int index) {
 }
 
 void Sidebar::activate(int index) {
-	if (!index) {
+	if (!index && _listMode) {
+		return;
+	} else if (!index) {
 		_expanded = !_expanded;
 		_current = 0;
 		resizeToWidth(width());
 		update();
 		auto event = QAccessibleEvent(this, QAccessible::ObjectReorder);
 		QAccessible::updateAccessibility(&event);
-	} else if (_expanded && index > 0 && index <= int(_chats.size())) {
+	} else if (expanded() && index > 0 && index <= int(_chats.size())) {
 		const auto &chat = _chats[index - 1];
 		const auto open = _open;
 		open(chat.guid, chat.title);
@@ -413,12 +449,12 @@ int Sidebar::rowAt(QPoint position) const {
 	if (!rect().contains(position)) {
 		return -1;
 	}
-	const auto y = position.y() - st::dialogsImportantBarHeight;
+	const auto y = position.y() - headerHeight();
 	if (y < 0) {
 		return 0;
 	}
 	const auto index = y / st::defaultDialogRow.height;
-	return (_expanded && index < int(_chats.size())) ? index + 1 : -1;
+	return (expanded() && index < int(_chats.size())) ? index + 1 : -1;
 }
 
 int Sidebar::findChat(const QString &guid) const {
@@ -426,8 +462,30 @@ int Sidebar::findChat(const QString &guid) const {
 	return (i == _chats.end()) ? 0 : int(i - _chats.begin()) + 1;
 }
 
+int Sidebar::headerHeight() const {
+	return _listMode ? 0 : st::dialogsImportantBarHeight;
+}
+
+bool Sidebar::expanded() const {
+	return _listMode || _expanded;
+}
+
+void Sidebar::setListMode(bool list) {
+	if (_listMode == list) {
+		return;
+	}
+	_listMode = list;
+	if (list && !_current && !_chats.empty()) {
+		_current = 1;
+	}
+	resizeToWidth(width());
+	update();
+	auto event = QAccessibleEvent(this, QAccessible::ObjectReorder);
+	QAccessible::updateAccessibility(&event);
+}
+
 QRect Sidebar::rowRect(int index) const {
-	const auto header = st::dialogsImportantBarHeight;
+	const auto header = headerHeight();
 	const auto rowHeight = st::defaultDialogRow.height;
 	return !index
 		? QRect(0, 0, width(), header)

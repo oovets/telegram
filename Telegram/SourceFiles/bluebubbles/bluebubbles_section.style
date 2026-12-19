@@ -30,3 +30,8 @@ blueBubblesLinkMargins: margins(10px, 6px, 6px, 6px);
 blueBubblesLinkBarWidth: 3px;
 blueBubblesChatAvatarSize: 36px;
 blueBubblesAuthorAvatarSize: 20px;
+
+blueBubblesFiltersIcon: icon {{ "folders/folders_imessage-36x36", sideBarIconFg }};
+blueBubblesFiltersIconActive: icon {{ "folders/folders_imessage-36x36", sideBarIconFgActive }};
+blueBubblesFiltersTelegramIcon: icon {{ "folders/folders_telegram-36x36", sideBarIconFg }};
+blueBubblesFiltersTelegramIconActive: icon {{ "folders/folders_telegram-36x36", sideBarIconFgActive }};

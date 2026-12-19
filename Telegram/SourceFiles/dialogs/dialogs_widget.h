@@ -236,6 +236,7 @@ private:
 	void setupAddStory();
 	void setupBlueBubblesSidebar();
 	void updateBlueBubblesSidebarVisibility();
+	void updateBlueBubblesListVisibility();
 	void setupSwipeBack();
 	void setupTopBarSuggestions();
 #ifdef _DEBUG
@@ -396,6 +397,9 @@ private:
 	Ui::VerticalLayout *_innerList = nullptr;
 	InnerWidget *_inner = nullptr;
 	BlueBubbles::Sidebar *_blueBubblesSidebar = nullptr;
+	// iMessage chats in place of Telegram's, picked in the folders side bar.
+	object_ptr<Ui::ElasticScroll> _blueBubblesListScroll = { nullptr };
+	BlueBubbles::Sidebar *_blueBubblesList = nullptr;
 	int _blueBubblesSidebarHeight = 0;
 	base::Timer _blueBubblesRefreshTimer;
 	std::unique_ptr<Suggestions> _suggestions;

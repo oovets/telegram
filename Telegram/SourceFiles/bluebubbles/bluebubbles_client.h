@@ -38,6 +38,9 @@ struct Chat {
 	qint64 lastMessageDate = 0;
 	QString lastMessageText;
 	bool lastMessageOutgoing = false;
+	// Incoming messages not yet read, when the source knows (this Mac's
+	// Messages database does, a BlueBubbles server does not).
+	int unreadCount = 0;
 	bool isGroup = false;
 	bool hasExplicitTitle = false;
 	QStringList participants;
