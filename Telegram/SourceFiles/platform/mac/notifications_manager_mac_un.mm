@@ -160,6 +160,25 @@ NSString *const kTelegramUserNotificationsUsed = @"TelegramUserNotificationsUsed
 
 } // namespace
 
+void LogNotificationSettings() {
+	if (@available(macOS 10.14, *)) {
+		[[UNUserNotificationCenter currentNotificationCenter]
+			getNotificationSettingsWithCompletionHandler:^(
+				UNNotificationSettings *settings) {
+			// 0 not determined, 1 denied, 2 authorized, 3 provisional.
+			// Settings: 0 not supported, 1 disabled, 2 enabled.
+			// Alert style: 0 none, 1 banner, 2 alert.
+			LOG(("Notifications: macOS settings, authorization %1, "
+				"alerts %2, style %3, notification center %4, sound %5."
+				).arg(int(settings.authorizationStatus)
+				).arg(int(settings.alertSetting)
+				).arg(int(settings.alertStyle)
+				).arg(int(settings.notificationCenterSetting)
+				).arg(int(settings.soundSetting)));
+		}];
+	}
+}
+
 bool UseUNManager() {
 	// This build always uses UserNotifications: recent macOS no longer
 	// shows the deprecated NSUserNotification banners at all, and drops
@@ -238,6 +257,7 @@ UNManager::Private::Private(UNManager *manager)
 				} else if (!granted) {
 					LOG(("App Warning: Notifications authorization denied."));
 				}
+				LogNotificationSettings();
 
 				}
 			}];
@@ -392,6 +412,8 @@ void UNManager::Private::showNotification(
 				if (error) {
 					LOG(("App Error: Failed to show UN notification: %1"
 						).arg(NS2QString(error.localizedDescription)));
+				} else {
+					LOG(("Notifications: macOS accepted a notification."));
 				}
 				crl::on_main(weak, [=] {
 					that->finishRequest(identifier);
